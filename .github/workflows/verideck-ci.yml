@@ -33,8 +33,8 @@ jobs:
       - name: Build VeriDeck (core, capi, cli, tests)
         run: cmake --build build --config Release --parallel
 
-      - name: Run C++ Unit Tests (ctest)
-        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Run C++ Unit Tests (7 Granular Subsystem CTests incl. Cache Fingerprint)
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
 
       - name: Run Python C-ABI Binding Self-Test
         run: python python/verideck_py.py --self-test --rules rules/core_duel.card
@@ -62,6 +62,7 @@ jobs:
           python python/external_auto_balance.py --self-test --workers 2
           python python/verideck_cli.py version
           python benchmarks/run_gate_ablation_bench.py --seeds 2 --workers 2 --out build/ci_gate_ablation.md
+          python benchmarks/run_blind_generalization_bench.py --quick --seeds 2 --workers 2 --out build/ci_blind_gen.md
           python benchmarks/run_live_combat_drill.py --workers 2 --out build/ci_live_drill.md
 
       - name: Verify Balance Regression Gate (Positive + Negative Red-Team + Cache Isolation)
