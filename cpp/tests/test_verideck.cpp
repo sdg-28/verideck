@@ -2326,7 +2326,7 @@ void test_v26_ismcts_same_turn_subtree_reuse_and_isolation() {
 }
 
 void test_v30_c_api_lifecycle_and_determinism() {
-    VERIDECK_CHECK(std::string(vd_version()) == "3.7.0");
+    VERIDECK_CHECK(std::string(vd_version()) == "3.7.1");
 #ifdef VERIDECK_SOURCE_DIR
     const std::string root = std::string(VERIDECK_SOURCE_DIR);
 #else
@@ -2949,60 +2949,114 @@ void test_v36_cross_version_twin_witness_and_non_mirror() {
 
 } // namespace
 
-int main() {
-    test_dsl_conditions_and_validation();
-    test_targeted_spell_and_condition_branch();
-    test_keywords_taunt_rush_charge_lifesteal();
-    test_infinite_loop_guard();
-    test_exclude_self_aoe_and_buff();
-    test_mid_program_death_and_max_turns();
-    test_zero_atk_buff_and_negative_buff_clamp();
-    test_evolution_small_pool_and_crn();
-    test_end_turn_mana_clear_and_coin_discipline();
-    test_compound_conditions_and_or();
-    test_alternating_turns_and_initiative();
-    test_discard_for_mana_and_discard_op();
-    test_faction_deck_constraints();
-    test_alternating_heuristic_2ply_and_pass_mana_clear();
-    test_small_faction_equal_length_and_ablation();
-    test_v13_combat_keywords_and_freeze();
-    test_v13_spell_mana_evolve_and_hero_power();
-    test_v14_rule_normalized_heuristic_and_phase_exact_ramp();
-    test_v14_mwu_nash_and_diversity_periodic_evolution();
-    test_v14_dual_track_meta_ablation_and_na();
-    test_v14_dual_pipeline_sweeps_and_paired_se();
-    test_determinism_and_ismcts();
-    test_v20_core_concept_and_generic_solvers();
-    test_v20_gomoku_rules_renju_and_swap();
-    test_v20_gomoku_rule_sweep_pipeline();
-    test_v21_gomoku_swap1_guard_jump3_and_double4();
-    test_v21_ccg_adapter_and_perfect_info_gate();
-    test_v21_home_advantage_bt_eb_shrink_and_alpha_rank();
-    test_v22_belief_determinization_and_tactical_rollout();
-    test_v22_rave_grave_and_ccg_gomoku_concepts();
-    test_v23_map_elites_and_red_team_psro_hidden_combo();
-    test_v231_qd_feedback_stage2_split_and_psro_semantics();
-    test_v24_patch_parser_and_apply_validation();
-    test_v24_verify_patch_crn_regression_gate();
-    test_v241_patch_strict_validation_unicode_and_cache();
-    test_v25_continuous_aura_and_reactive_secrets();
-    test_v25_heuristic_features_and_weights_loader();
-    test_v251_aura_destroy_deathtouch_and_secret_determinize();
-    test_v251_mini_json_weights_and_pipeline_plumbing();
-    test_v26_small_vector_and_zero_alloc_actions();
-    test_v26_ismcts_same_turn_subtree_reuse_and_isolation();
-    test_v30_c_api_lifecycle_and_determinism();
-    test_v30_ismcts_ablation_toggles();
-    test_v301_aura_pending_destroy_in_combat_and_secret_lethal_guard();
-    test_v301_c_api_bounds_validation_and_new_rulesets();
-    test_v302_mean_preserving_half_decay_and_reset();
-    test_v31_cache_ruleset_fingerprint_isolation();
-    test_v31_red_team_witness_replay_and_custom_loss_weights();
-    test_v31_regression_gate_catches_planted_bugs();
-    test_v32_uint64_seed_cache_cross_version_and_shrunk_loss();
-    test_v33_entropy_collapse_and_cross_version_fields();
-    test_v34_james_stein_bt_shrinkage();
-    test_v36_cross_version_twin_witness_and_non_mirror();
-    std::cout << "All 53 VeriDeck unit test suites passed.\n";
+int main(int argc, char** argv) {
+    std::string suite = "all";
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--suite" && i + 1 < argc) {
+            suite = argv[++i];
+        } else if (arg.rfind("--suite=", 0) == 0) {
+            suite = arg.substr(8);
+        } else if (arg == "--list-suites") {
+            std::cout << "all dsl core mcts evolution patch cache stats_capi\n";
+            return 0;
+        } else {
+            std::cerr << "Unknown argument: " << arg << "\n";
+            return 2;
+        }
+    }
+
+    int ran = 0;
+    auto run_group = [&](const std::string& name, auto&& fn) {
+        if (suite == "all" || suite == name) {
+            fn();
+            ++ran;
+        }
+    };
+
+    run_group("dsl", []() {
+        test_dsl_conditions_and_validation();
+        test_targeted_spell_and_condition_branch();
+        test_compound_conditions_and_or();
+        test_faction_deck_constraints();
+        test_v25_continuous_aura_and_reactive_secrets();
+        test_v251_aura_destroy_deathtouch_and_secret_determinize();
+        test_v301_aura_pending_destroy_in_combat_and_secret_lethal_guard();
+    });
+
+    run_group("core", []() {
+        test_keywords_taunt_rush_charge_lifesteal();
+        test_infinite_loop_guard();
+        test_exclude_self_aoe_and_buff();
+        test_mid_program_death_and_max_turns();
+        test_zero_atk_buff_and_negative_buff_clamp();
+        test_end_turn_mana_clear_and_coin_discipline();
+        test_alternating_turns_and_initiative();
+        test_discard_for_mana_and_discard_op();
+        test_v13_combat_keywords_and_freeze();
+        test_v13_spell_mana_evolve_and_hero_power();
+        test_v20_gomoku_rules_renju_and_swap();
+        test_v21_gomoku_swap1_guard_jump3_and_double4();
+        test_v26_small_vector_and_zero_alloc_actions();
+    });
+
+    run_group("mcts", []() {
+        test_alternating_heuristic_2ply_and_pass_mana_clear();
+        test_v14_rule_normalized_heuristic_and_phase_exact_ramp();
+        test_determinism_and_ismcts();
+        test_v21_ccg_adapter_and_perfect_info_gate();
+        test_v22_belief_determinization_and_tactical_rollout();
+        test_v22_rave_grave_and_ccg_gomoku_concepts();
+        test_v25_heuristic_features_and_weights_loader();
+        test_v26_ismcts_same_turn_subtree_reuse_and_isolation();
+        test_v30_ismcts_ablation_toggles();
+        test_v302_mean_preserving_half_decay_and_reset();
+    });
+
+    run_group("evolution", []() {
+        test_evolution_small_pool_and_crn();
+        test_small_faction_equal_length_and_ablation();
+        test_v14_mwu_nash_and_diversity_periodic_evolution();
+        test_v14_dual_track_meta_ablation_and_na();
+        test_v14_dual_pipeline_sweeps_and_paired_se();
+        test_v20_gomoku_rule_sweep_pipeline();
+        test_v23_map_elites_and_red_team_psro_hidden_combo();
+        test_v231_qd_feedback_stage2_split_and_psro_semantics();
+    });
+
+    run_group("patch", []() {
+        test_v24_patch_parser_and_apply_validation();
+        test_v24_verify_patch_crn_regression_gate();
+        test_v31_red_team_witness_replay_and_custom_loss_weights();
+        test_v31_regression_gate_catches_planted_bugs();
+        test_v33_entropy_collapse_and_cross_version_fields();
+        test_v36_cross_version_twin_witness_and_non_mirror();
+    });
+
+    run_group("cache", []() {
+        test_v241_patch_strict_validation_unicode_and_cache();
+        test_v31_cache_ruleset_fingerprint_isolation();
+        test_v32_uint64_seed_cache_cross_version_and_shrunk_loss();
+    });
+
+    run_group("stats_capi", []() {
+        test_v20_core_concept_and_generic_solvers();
+        test_v21_home_advantage_bt_eb_shrink_and_alpha_rank();
+        test_v251_mini_json_weights_and_pipeline_plumbing();
+        test_v30_c_api_lifecycle_and_determinism();
+        test_v301_c_api_bounds_validation_and_new_rulesets();
+        test_v34_james_stein_bt_shrinkage();
+    });
+
+    if (ran == 0) {
+        std::cerr << "Unknown test suite: " << suite
+                  << " (valid: all, dsl, core, mcts, evolution, patch, cache, stats_capi)\n";
+        return 2;
+    }
+    if (suite == "all") {
+        std::cout << "All 53 VeriDeck unit test suites passed.\n";
+    } else {
+        std::cout << "VeriDeck CTest suite '" << suite << "' passed.\n";
+    }
     return 0;
 }

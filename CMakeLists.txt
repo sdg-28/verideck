@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(VeriDeck VERSION 3.7.0 LANGUAGES CXX)
+project(VeriDeck VERSION 3.7.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -99,5 +99,11 @@ if (VERIDECK_BUILD_TESTS)
         VERIDECK_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
         VERIDECK_CAPI_STATIC
     )
-    add_test(NAME verideck_unit_tests COMMAND verideck_tests WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME verideck_dsl_tests COMMAND verideck_tests --suite dsl WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME verideck_core_engine_tests COMMAND verideck_tests --suite core WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME verideck_mcts_tests COMMAND verideck_tests --suite mcts WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME verideck_evolution_redteam_tests COMMAND verideck_tests --suite evolution WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME verideck_patch_gate_tests COMMAND verideck_tests --suite patch WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME verideck_cache_fingerprint_tests COMMAND verideck_tests --suite cache WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME verideck_stats_and_capi_tests COMMAND verideck_tests --suite stats_capi WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endif()

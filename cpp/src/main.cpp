@@ -102,6 +102,7 @@ void write_patch_verify_json(const std::string& path,
                              const std::string& rules_path,
                              const std::string& patch_path,
                              uint64_t seed,
+                             const PatchVerifyConfig& pvcfg,
                              const PatchVerifyResult& pv,
                              bool baseline_cache_hit) {
     std::ofstream ofs(path);
@@ -149,12 +150,23 @@ void write_patch_verify_json(const std::string& path,
     };
     ofs << "{\n";
     ofs << "  \"mode\": \"patch_verify\",\n";
+    ofs << "  \"verideck_version\": \"3.7.1\",\n";
     ofs << "  \"ruleset_fp\": \"" << json_escape(database_fingerprint(db)) << "\",\n";
     ofs << "  \"rules_file\": \"" << json_escape(rules_path) << "\",\n";
     ofs << "  \"patch_file\": \"" << json_escape(patch_path) << "\",\n";
     ofs << "  \"seed\": " << seed << ",\n";
     ofs << "  \"seed_str\": \"" << seed << "\",\n";
     ofs << "  \"baseline_cache_hit\": " << (baseline_cache_hit ? "true" : "false") << ",\n";
+    ofs << "  \"search_budget\": {\"games\": " << pvcfg.games
+        << ", \"skill_games\": " << pvcfg.skill_games
+        << ", \"ismcts_iters\": " << pvcfg.ismcts_iters
+        << ", \"ablation_pairs\": " << pvcfg.ablation_pairs
+        << ", \"psro_rounds\": " << pvcfg.psro_rounds
+        << ", \"red_team_enabled\": " << (pvcfg.run_red_team ? "true" : "false")
+        << ", \"red_team_holdout_games\": " << pv.patched.red_team_holdout_games
+        << ", \"cross_version_games\": " << pv.cross_version_games
+        << ", \"exploitability_semantics\": \"empirical_finite_budget_br_lower_bound\""
+        << ", \"note\": \"Empirical exploitability is a lower bound under finite search/MCTS budget; 0% does not prove zero theoretical exploitability.\"},\n";
     ofs << "  \"gate_passed\": " << (pv.gate_passed ? "true" : "false") << ",\n";
     ofs << "  \"base_loss\": " << pv.base_loss << ",\n";
     ofs << "  \"patched_loss\": " << pv.patched_loss << ",\n";
@@ -1199,7 +1211,7 @@ int main(int argc, char** argv) {
             }
             std::cout << "  CI GATE         : " << (pv.gate_passed ? "PASS (exit 0)" : "FAIL (exit 2)") << "\n";
             for (const auto& r : pv.gate_reasons) std::cout << "    - " << r << "\n";
-            write_patch_verify_json(out_path, db, rules_path, verify_patch_path, cli_seed, pv, cache_hit);
+            write_patch_verify_json(out_path, db, rules_path, verify_patch_path, cli_seed, pvcfg, pv, cache_hit);
             std::cout << "[Output] Patch verification report written to " << out_path << "\n";
             return pv.gate_passed ? 0 : 2;
         }

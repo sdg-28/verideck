@@ -21,8 +21,8 @@ using verideck::core::JsonVal;
 using verideck::core::MiniJsonParser;
 using verideck::core::json_escape_str;
 
-constexpr const char* kSnapshotCacheFormatVersion = "3.7.0";
-constexpr const char* kSnapshotEngineVersion = "3.7.0";
+constexpr const char* kSnapshotCacheFormatVersion = "3.7.1";
+constexpr const char* kSnapshotEngineVersion = "3.7.1";
 
 std::string weights_fingerprint(const HeuristicWeights& w) {
     std::ostringstream oss;
