@@ -1,0 +1,134 @@
+// VeriDeck 市场对标实验 02：万智牌 (MTG) v2.5 完整核心规则原型 (21 张牌)
+// v2.5 机制还原：双色构筑、死触/践踏/永久跳费/攻击触发 + 领主光环(Benalish Marshal/Goblin Chieftain) + 瞬发反制(Counterspell)
+
+game {
+  hero_hp: 20
+  starting_hand: 5
+  max_hand: 7
+  max_board: 5
+  max_mana: 10
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 0
+  max_turns: 40
+  max_factions: 2
+}
+
+// === 无色/神器通用牌 (neutral, 4 张) ===
+card "Sol Ring Proto" {
+  type: spell, cost: 2
+  on_play: { gain_max_mana(self, 1) }
+}
+
+card "Divination" {
+  type: spell, cost: 3
+  on_play: { draw(self, 2) }
+}
+
+card "Wrath Sweep" {
+  type: spell, cost: 4
+  on_play: { damage_all_minions(5) }
+}
+
+card "Benalish Marshal" {
+  type: minion, cost: 3, atk: 2, hp: 3
+  aura_ally_atk: 1
+  aura_ally_hp: 1
+}
+
+card "Counterspell MTG" {
+  type: spell, cost: 2
+  secret_trigger: on_enemy_spell
+  secret_effect: { counter_spell() }
+}
+
+card "Serra Angel" {
+  type: minion, cost: 5, atk: 4, hp: 4
+  keywords: [taunt, divine_shield]
+}
+
+// === 红色快攻直伤 (red, 5 张) ===
+card "Lightning Bolt" {
+  type: spell, faction: "red", cost: 1, target: enemy_any
+  on_play: { damage(target, 3) }
+}
+
+card "Goblin Guide" {
+  type: minion, faction: "red", cost: 1, atk: 2, hp: 2
+  keywords: [charge]
+  on_play: { draw(enemy, 1) }
+}
+
+card "Shock" {
+  type: spell, faction: "red", cost: 1, target: enemy_any
+  on_play: { damage(target, 2) }
+}
+
+card "Lightning Helix" {
+  type: spell, faction: "red", cost: 2, target: enemy_any
+  on_play: {
+    damage(target, 3)
+    heal(self_hero, 3)
+  }
+}
+
+card "Goblin Chieftain" {
+  type: minion, faction: "red", cost: 3, atk: 2, hp: 2
+  keywords: [charge]
+  aura_ally_atk: 1
+}
+
+card "Inferno Titan" {
+  type: minion, faction: "red", cost: 6, atk: 6, hp: 6, target: enemy_any
+  keywords: [trample]
+  on_play: { damage(target, 3) }
+  on_attack: { damage(random_enemy_minion, 2) }
+}
+
+// === 绿色跳费践踏 (green, 5 张) ===
+card "Llanowar Ramp" {
+  type: minion, faction: "green", cost: 1, atk: 1, hp: 1
+  on_play: { gain_max_mana(self, 1) }
+}
+
+card "Giant Growth" {
+  type: spell, faction: "green", cost: 1, target: friendly_minion
+  on_play: { buff(target, 3, 3) }
+}
+
+card "Grizzly Bears" {
+  type: minion, faction: "green", cost: 2, atk: 2, hp: 2
+}
+
+card "Questing Beast" {
+  type: minion, faction: "green", cost: 4, atk: 4, hp: 4
+  keywords: [charge, deathtouch, trample]
+}
+
+card "Baneslayer Angel" {
+  type: minion, faction: "green", cost: 5, atk: 5, hp: 5
+  keywords: [lifesteal, divine_shield]
+}
+
+// === 黑色硬解死触 (black, 4 张) ===
+card "Doom Blade" {
+  type: spell, faction: "black", cost: 2, target: enemy_minion
+  on_play: { destroy(target) }
+}
+
+card "Dark Confidant" {
+  type: minion, faction: "black", cost: 2, atk: 2, hp: 1
+  on_turn_start: {
+    draw(self, 1)
+    damage(self_hero, 2)
+  }
+}
+
+card "Murder" {
+  type: spell, faction: "black", cost: 3, target: enemy_minion
+  on_play: { destroy(target) }
+}
+
+card "Vampire Nighthawk" {
+  type: minion, faction: "black", cost: 3, atk: 2, hp: 3
+  keywords: [lifesteal, taunt, deathtouch]
+}

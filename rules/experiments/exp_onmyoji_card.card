@@ -1,0 +1,149 @@
+// VeriDeck 市场对标实验 05：阴阳师：百闻牌 (Onmyoji: The Card Game, 中国/网易) v1.3 完整核心规则原型 (18 张牌)
+// v1.3 机制还原：四式神构筑约束(max_factions: 4)、2勾/3勾等级觉醒(turn >= 4)、贯通(trample)、冰冻(freeze)、护甲(armor)、妖刀连斩回鬼火(on_attack)
+
+game {
+  hero_hp: 30
+  starting_hand: 4
+  max_hand: 8
+  max_board: 4
+  max_mana: 8
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 1
+  max_turns: 40
+  max_factions: 4
+}
+
+// === 通用战斗/形态支援 (neutral, 4 张) ===
+card "Heart of Sword" {
+  type: spell, cost: 1, target: friendly_minion
+  on_play: { buff(target, 2, 1) }
+}
+
+card "Phoenix Fire" {
+  type: spell, cost: 2, target: enemy_any
+  on_play: { damage(target, 3) }
+}
+
+card "Ubume Assist" {
+  type: minion, cost: 2, atk: 3, hp: 2
+  keywords: [rush]
+  on_play: {
+    if (self_board >= 2) {
+      damage(enemy_hero, 2)
+    }
+  }
+}
+
+card "Orochi Awakening" {
+  type: minion, cost: 6, atk: 6, hp: 6
+  keywords: [taunt, trample]
+  on_turn_end: { summon(2, 2) }
+}
+
+// === 妖刀姬 (yotohime, 3 张) ===
+card "Yotohime Slash" {
+  type: minion, faction: "yotohime", cost: 1, atk: 2, hp: 2
+  keywords: [rush]
+}
+
+card "Forbidden Blade" {
+  type: spell, faction: "yotohime", cost: 3, target: enemy_minion
+  on_play: {
+    damage(target, 4)
+    if (self_board >= 2) {
+      damage(enemy_hero, 2)
+    }
+  }
+}
+
+card "Yotohime Combo" {
+  type: minion, faction: "yotohime", cost: 4, atk: 4, hp: 3
+  keywords: [charge]
+  on_attack: { gain_mana(self, 1) }
+}
+
+// === 酒吞童子 & 茨木童子 (shuten_ibaraki, 3 张) ===
+card "Shuten Berserk" {
+  type: minion, faction: "shuten_ibaraki", cost: 2, atk: 2, hp: 4
+  on_play: {
+    if (self_hp <= 18) {
+      buff_self(2, 2)
+    }
+  }
+}
+
+card "Ibaraki Arm" {
+  type: minion, faction: "shuten_ibaraki", cost: 3, atk: 3, hp: 4
+  keywords: [trample]
+  on_turn_end: { buff_self(1, 1) }
+}
+
+card "Shuten Awakening" {
+  type: minion, faction: "shuten_ibaraki", cost: 4, atk: 4, hp: 5
+  keywords: [lifesteal]
+  on_play: {
+    if (turn >= 4 && self_hp <= 22) {
+      buff_self(2, 2)
+    }
+  }
+}
+
+// === 犬神 (inugami, 2 张) ===
+card "Inugami Guard" {
+  type: minion, faction: "inugami", cost: 1, atk: 1, hp: 3
+  keywords: [taunt]
+  on_play: { armor(self, 2) }
+}
+
+card "Inugami Bond" {
+  type: spell, faction: "inugami", cost: 2, target: friendly_minion
+  on_play: {
+    buff(target, 2, 2)
+    armor(self, 2)
+  }
+}
+
+// === 萤草 (kusa, 2 张) ===
+card "Kusa Healing" {
+  type: spell, faction: "kusa", cost: 1
+  on_play: {
+    heal(self_hero, 3)
+    draw(self, 1)
+  }
+}
+
+card "Kusa Form" {
+  type: minion, faction: "kusa", cost: 2, atk: 1, hp: 4
+  on_turn_end: {
+    heal(self_hero, 2)
+    draw(self, 1)
+  }
+}
+
+// === 雪女 & 大天狗 (yukionna_tengu, 4 张) ===
+card "Ootengu Wind" {
+  type: spell, faction: "yukionna_tengu", cost: 3
+  on_play: { damage_all_enemies(2) }
+}
+
+card "Yuki Onna Freeze" {
+  type: minion, faction: "yukionna_tengu", cost: 3, atk: 2, hp: 4, target: enemy_minion
+  keywords: [taunt]
+  on_play: {
+    damage(target, 2)
+    freeze(target)
+  }
+}
+
+card "Blade Storm" {
+  type: spell, faction: "yukionna_tengu", cost: 4
+  on_play: {
+    damage_all_enemies(3)
+    damage(enemy_hero, 2)
+  }
+}
+
+card "Susabi Starfall" {
+  type: minion, faction: "yukionna_tengu", cost: 5, atk: 5, hp: 5, target: enemy_any
+  on_play: { damage(target, 3) }
+}

@@ -1,0 +1,158 @@
+// VeriDeck 市场对标实验 06：原神七圣召唤 (Genius Invokation TCG) v1.3 完整核心规则原型 (18 张牌)
+// v1.3 机制还原：
+//   - turn_mode: alternating（单步交替行动 + 先宣告结束抢下轮先手，关闭后手硬币以对齐交替先手平衡）
+//   - discard_for_mana: 1 + max_discards_per_turn: 2（元素调和：每轮限 2 次弃牌换费，杜绝 1 回合空烧跳 5 费）
+//   - max_factions: 3（三角色配队约束：单套卡组最多携带 3 种非中立元素阵营 + 通用中立支援卡）
+//   - 结晶护甲(armor)、冰系冻结(freeze)、派蒙永久万能骰(gain_max_mana)、行秋普攻协同(on_attack)
+
+game {
+  hero_hp: 30
+  starting_hand: 5
+  max_hand: 10
+  max_board: 4
+  max_mana: 8
+  second_player_extra_draw: 0
+  second_player_bonus_mana: 0
+  max_turns: 40
+  turn_mode: alternating
+  discard_for_mana: 1
+  max_discards_per_turn: 2
+  max_factions: 3
+}
+
+// === 中立通用支援 / 事件卡 (neutral, 5 张) ===
+card "Strategize" {
+  type: spell, cost: 1
+  on_play: { draw(self, 2) }
+}
+
+card "Lotus Crisp" {
+  type: spell, cost: 1
+  on_play: { armor(self, 3) }
+}
+
+card "Liben Vault" {
+  type: minion, cost: 1, atk: 1, hp: 2
+  on_play: {
+    if (self_board >= 2 || hand_count >= 5) {
+      gain_mana(self, 1)
+      draw(self, 1)
+    }
+  }
+}
+
+card "Liyue Harbor" {
+  type: minion, cost: 2, atk: 0, hp: 4
+  on_turn_end: { draw(self, 1) }
+}
+
+card "Paimon Omni" {
+  type: spell, cost: 3
+  on_play: {
+    gain_max_mana(self, 1)
+    gain_mana(self, 1)
+    draw(self, 1)
+  }
+}
+
+// === 水元素 (hydro, 3 张) ===
+card "Mona Hydro" {
+  type: minion, faction: "hydro", cost: 2, atk: 2, hp: 3
+  keywords: [taunt]
+  on_play: { gain_mana(self, 1) }
+}
+
+card "Barbara Heal" {
+  type: minion, faction: "hydro", cost: 2, atk: 1, hp: 4
+  on_turn_end: { heal(self_hero, 2) }
+}
+
+card "Xingqiu Rain" {
+  type: minion, faction: "hydro", cost: 3, atk: 2, hp: 4
+  keywords: [taunt, lifesteal]
+  on_attack: { damage(enemy_hero, 1) }
+}
+
+// === 雷元素 (electro, 2 张) ===
+card "Fischl Oz" {
+  type: minion, faction: "electro", cost: 3, atk: 2, hp: 4
+  on_turn_end: { damage(enemy_hero, 2) }
+}
+
+card "Keqing Overloaded" {
+  type: minion, faction: "electro", cost: 3, atk: 3, hp: 2, target: enemy_any
+  keywords: [rush]
+  on_play: { damage(target, 2) }
+}
+
+// === 风 / 岩元素 (anemo / geo) ===
+card "Sucrose Swirl" {
+  type: spell, faction: "anemo", cost: 3
+  on_play: {
+    damage_all_enemies(2)
+    damage(enemy_hero, 1)
+  }
+}
+
+card "Noelle Crystallize" {
+  type: minion, faction: "geo", cost: 4, atk: 3, hp: 6
+  keywords: [taunt]
+  on_play: { armor(self, 3) }
+}
+
+// === 火元素 (pyro, 4 张) ===
+card "Xiangling Guoba" {
+  type: minion, faction: "pyro", cost: 3, atk: 3, hp: 3
+  on_turn_end: { damage(enemy_hero, 2) }
+}
+
+card "Yoimiya Melt" {
+  // 修复：先判定余费条件，再回 1 费，消除永真条件
+  type: minion, faction: "pyro", cost: 4, atk: 4, hp: 4
+  keywords: [rush]
+  on_play: {
+    damage(enemy_hero, 3)
+    if (self_board >= 2 && mana_left >= 1) {
+      damage(enemy_hero, 3)
+    }
+    gain_mana(self, 1)
+  }
+}
+
+card "Diluc Melt" {
+  type: spell, faction: "pyro", cost: 4, target: enemy_any
+  on_play: {
+    damage(target, 4)
+    if (enemy_hp <= 15 || self_board >= 2 && mana_left >= 1) {
+      damage(target, 2)
+    }
+  }
+}
+
+card "Bennett Burst" {
+  type: minion, faction: "pyro", cost: 4, atk: 3, hp: 4
+  on_play: {
+    buff_other_friendly_minions(2, 1)
+    heal(self_hero, 2)
+  }
+}
+
+// === 冰元素 (cryo, 2 张) ===
+card "Ganyu Frostflake" {
+  type: spell, faction: "cryo", cost: 5, target: enemy_any
+  on_play: {
+    damage(target, 3)
+    freeze(target)
+    damage_all_enemies(2)
+    damage(enemy_hero, 2)
+  }
+}
+
+card "Ayaka Cryo Burst" {
+  type: minion, faction: "cryo", cost: 5, atk: 5, hp: 4, target: enemy_minion
+  keywords: [charge]
+  on_play: {
+    damage(enemy_hero, 2)
+    freeze(target)
+  }
+}

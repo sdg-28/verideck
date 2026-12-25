@@ -1,0 +1,111 @@
+name: VeriDeck CI & Balance Regression Gate
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python Dependencies
+        run: python -m pip install -r python/requirements.txt
+
+      - name: Configure CMake (Release)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVERIDECK_BUILD_TESTS=ON -DVERIDECK_BUILD_CAPI=ON
+
+      - name: Build VeriDeck (core, capi, cli, tests)
+        run: cmake --build build --config Release --parallel
+
+      - name: Run C++ Unit Tests (ctest)
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Run Python C-ABI Binding Self-Test
+        run: python python/verideck_py.py --self-test --rules rules/core_duel.card
+
+      - name: Smoke Test External Telemetry, Table Mapper, Real Dataset & External Sim Bridge
+        run: |
+          python python/table_patch_mapper.py --self-test
+          python examples/import_external_csv.py examples/locm_archetype_matches.csv --out build/ci_locm.json
+          python python/analyze_report.py build/ci_locm.json --html build/ci_locm.html
+          python benchmarks/run_external_bench.py --trials 10 --out build/ci_ext_bench.md
+          python benchmarks/run_real_dataset_bench.py --out build/ci_fide_bench.md
+          python examples/custom_autobattler_adapter.py --out-json build/ci_autobattler_gate.json
+          python python/analyze_report.py build/ci_autobattler_gate.json --html build/ci_autobattler_diff.html
+          python examples/mock_stdio_combat_server.py --self-test --out-json build/ci_stdio_gate.json
+          python python/analyze_report.py build/ci_stdio_gate.json --html build/ci_stdio_diff.html
+          python examples/locm_stdio_server.py --self-test --out-json build/ci_locm_case_study.json
+          python benchmarks/run_locm_case_study.py --workers 2 --out build/ci_locm_report.md
+          python python/external_sim_bridge.py --base-cmd "python examples/locm_stdio_server.py --serve --variant baseline" --patched-cmd "python examples/locm_stdio_server.py --serve --variant clean_patch" --workers 2 --pop-size 8 --generations 2 --holdout-pairs 6 --verify-parity --out-json build/ci_ext_cli_clean.json
+          python python/workbench_generator.py --verify-json build/ci_locm_case_study.json --out build/ci_locm_workbench.html
+          python python/workbench_generator.py --self-test --out build/ci_workbench_selftest.html
+          python examples/run_cpp_stdio_gate.py --workers 2 --ipc-bench-matches 500 --out-json build/ci_cpp_arena_gate.json
+          python python/analyze_report.py build/ci_cpp_arena_gate.json --html build/ci_cpp_arena_diff.html
+          python python/pr_comment.py --self-test
+          python python/pr_comment.py build/ci_cpp_arena_gate.json --out-md build/ci_cpp_arena_pr.md --append-step-summary
+          python python/external_auto_balance.py --self-test --workers 2
+          python python/verideck_cli.py version
+          python benchmarks/run_gate_ablation_bench.py --seeds 2 --workers 2 --out build/ci_gate_ablation.md
+          python benchmarks/run_live_combat_drill.py --workers 2 --out build/ci_live_drill.md
+
+      - name: Verify Balance Regression Gate (Positive + Negative Red-Team + Cache Isolation)
+        shell: bash
+        run: |
+          CLI="./build/verideck_cli"
+          if [ -f "./build/Release/verideck_cli.exe" ]; then
+            CLI="./build/Release/verideck_cli.exe"
+          fi
+
+          # 1. Clean No-Op Patch with Red-Team PSRO enabled -> MUST PASS (exit 0) and write baseline cache
+          cat << 'EOF' > build/ci_noop_patch.json
+          {
+            "cards": [],
+            "rules": {}
+          }
+          EOF
+          "$CLI" --rules rules/core_duel.card --verify-patch build/ci_noop_patch.json \
+            --baseline-cache build/ci_core_cache.json --games 30 --iterations 20 --threads 2 \
+            --psro-rounds 2 --seed 31001 --out build/ci_noop_out.json
+          python python/analyze_report.py build/ci_noop_out.json --html build/ci_noop_diff.html
+
+          # 2. Planted Broken Card Patch (1-mana 6/6 Taunt) -> MUST FAIL (exit 2)
+          cat << 'EOF' > build/ci_broken_patch.json
+          {
+            "cards": [{"name": "Iron Squire", "cost": 1, "atk": 6, "hp": 6}],
+            "rules": {}
+          }
+          EOF
+          set +e
+          "$CLI" --rules rules/core_duel.card --verify-patch build/ci_broken_patch.json \
+            --baseline-cache build/ci_core_cache.json --games 30 --iterations 20 --threads 2 \
+            --psro-rounds 2 --seed 31001 --out build/ci_broken_out.json
+          RC=$?
+          set -e
+          if [ "$RC" -ne 2 ]; then
+            echo "ERROR: Expected exit code 2 (FAIL) for planted broken card patch, got $RC"
+            exit 1
+          fi
+
+          # 3. Cross-Ruleset Cache Poisoning Control -> stale core_duel cache MUST be rejected, spell_combo no-op MUST PASS (exit 0)
+          "$CLI" --rules rules/spell_combo.card --verify-patch build/ci_noop_patch.json \
+            --baseline-cache build/ci_core_cache.json --games 30 --iterations 20 --threads 2 \
+            --psro-rounds 1 --seed 31001 --out build/ci_cache_guard_out.json
+
+          # 4. Live Local Web Workbench API + Live Verify-Patch Smoke Test
+          python python/workbench.py --cli "$CLI" --self-test

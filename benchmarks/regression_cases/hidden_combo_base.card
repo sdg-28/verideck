@@ -1,0 +1,42 @@
+// VeriDeck v3.1.0 Regression Benchmark Base: Hidden Synergy Exploit Case
+// Baseline has two dormant high-cost combo pieces ("Ritual Catalyst" cost 8, "Void Finisher" cost 8).
+// Planted regression patch reduces their costs to 1 and 2, creating an oppressive combo exploit
+// that Red-Team MAP-Elites + PSRO detects with a reproducible witness replay.
+
+game {
+  hero_hp: 20
+  starting_hand: 3
+  max_hand: 8
+  max_board: 5
+  max_mana: 10
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 1
+  max_turns: 35
+}
+
+card "Iron Squire"      { type: minion, cost: 1, atk: 1, hp: 2, keywords: [taunt] }
+card "Quick Scout"      { type: minion, cost: 1, atk: 2, hp: 1, keywords: [rush] }
+card "Arcane Spark"     { type: spell,  cost: 1, target: enemy_minion, on_play: { damage(target, 2) } }
+card "Shield Bearer"    { type: minion, cost: 2, atk: 2, hp: 3, keywords: [taunt] }
+card "Blood Bat"        { type: minion, cost: 2, atk: 2, hp: 2, keywords: [lifesteal] }
+card "Frost Bolt"       { type: spell,  cost: 2, target: enemy_any, on_play: { damage(target, 3) } }
+card "Battle Captain"   { type: minion, cost: 3, atk: 2, hp: 3, on_play: { buff_other_friendly_minions(1, 1) } }
+card "Cinder Storm"     { type: spell,  cost: 3, on_play: { damage_all_enemies(2) } }
+card "Senjin Guardian"  { type: minion, cost: 4, atk: 3, hp: 5, keywords: [taunt] }
+card "Fireball"         { type: spell,  cost: 4, target: enemy_any, on_play: { damage(target, 5) } }
+card "Holy Light"       { type: spell,  cost: 4, on_play: { heal(self_hero, 5) draw(self, 1) } }
+card "Vampire Lord"     { type: minion, cost: 5, atk: 4, hp: 5, keywords: [lifesteal, rush] }
+card "Titan Crusher"    { type: minion, cost: 6, atk: 6, hp: 6 }
+card "Steel Sentinel"   { type: minion, cost: 3, atk: 3, hp: 3 }
+card "Sunblade Knight"  { type: minion, cost: 2, atk: 3, hp: 2 }
+card "Arcane Scholar"   { type: minion, cost: 3, atk: 2, hp: 3, on_play: { draw(self, 1) } }
+card "Ironclad Guard"   { type: minion, cost: 4, atk: 4, hp: 4, keywords: [taunt] }
+card "Storm Drake"      { type: minion, cost: 5, atk: 5, hp: 4, keywords: [rush] }
+card "Ritual Catalyst"  {
+  type: spell, cost: 8
+  on_play: { gain_mana(self, 3) draw(self, 2) }
+}
+card "Void Finisher"    {
+  type: spell, cost: 8
+  on_play: { damage(enemy_hero, 8) }
+}

@@ -1,0 +1,149 @@
+// VeriDeck 市场对标实验 03：影之诗 (Shadowverse) v1.3 完整核心规则原型 (18 张牌)
+// v1.3 机制还原：进化点(evolve_points: 2 / 先手5费后手4费3点)、复仇(self_hp <= 10)、死灵术墓地(graveyard >= 4)、必杀(deathtouch)
+
+game {
+  hero_hp: 20
+  starting_hand: 3
+  max_hand: 9
+  max_board: 5
+  max_mana: 10
+  second_player_extra_draw: 2
+  second_player_bonus_mana: 0
+  max_turns: 30
+  evolve_points: 2
+  evolve_unlock_turn: 5
+  second_player_extra_evolve: 1
+}
+
+card "Quickblader" {
+  type: minion, cost: 1, atk: 1, hp: 1
+  keywords: [charge]
+}
+
+card "Fairy Circle" {
+  type: spell, cost: 1
+  on_play: { summon(1, 1) }
+}
+
+card "Blood Pact" {
+  type: spell, cost: 2
+  on_play: {
+    damage(self_hero, 2)
+    draw(self, 2)
+  }
+}
+
+card "Razory Claw" {
+  type: spell, cost: 2, target: enemy_any
+  on_play: {
+    damage(self_hero, 2)
+    damage(target, 3)
+  }
+}
+
+card "Spiderweb Imp" {
+  type: minion, cost: 2, atk: 1, hp: 4
+  keywords: [taunt, deathtouch]
+  on_play: { damage(self_hero, 2) }
+}
+
+card "Sylvan Justice" {
+  type: spell, cost: 2, target: enemy_minion
+  on_play: {
+    damage(target, 2)
+    summon(1, 1)
+  }
+}
+
+card "Vengeance Wolf" {
+  type: minion, cost: 3, atk: 3, hp: 2
+  keywords: [rush]
+  on_play: {
+    if (self_hp <= 10) {
+      buff_self(2, 1)
+      damage(enemy_hero, 2)
+    }
+  }
+}
+
+card "Ancient Elf" {
+  type: minion, cost: 3, atk: 2, hp: 3
+  keywords: [taunt, divine_shield]
+  on_play: {
+    if (self_board >= 2) {
+      buff_self(2, 2)
+    }
+  }
+}
+
+card "Demonic Strike" {
+  type: spell, cost: 4, target: enemy_any
+  on_play: { damage(target, 3) }
+}
+
+card "Floral Fencer Evo" {
+  type: minion, cost: 4, atk: 3, hp: 4
+  on_play: {
+    if (turn >= 4) {
+      summon(2, 2)
+      summon(1, 1)
+    }
+  }
+}
+
+card "Diabolic Drain" {
+  type: spell, cost: 4, target: enemy_minion
+  on_play: {
+    damage(target, 4)
+    heal(self_hero, 2)
+    if (self_hp <= 10 || graveyard >= 5) {
+      gain_mana(self, 3)
+    }
+  }
+}
+
+card "Priest of Cudgel" {
+  type: minion, cost: 4, atk: 3, hp: 4, target: enemy_minion
+  keywords: [rush]
+  on_play: { damage(target, 3) }
+}
+
+card "Albert Storm" {
+  type: minion, cost: 5, atk: 4, hp: 5
+  keywords: [charge]
+  on_attack: {
+    if (turn >= 8) {
+      damage(enemy_hero, 3)
+    }
+  }
+}
+
+card "Cerberus Burst" {
+  type: minion, cost: 5, atk: 3, hp: 3
+  on_play: {
+    buff_other_friendly_minions(1, 0)
+    if (graveyard >= 4) {
+      damage(enemy_hero, 3)
+    }
+  }
+}
+
+card "Themis Decree" {
+  type: spell, cost: 6
+  on_play: { damage_all_minions(8) }
+}
+
+card "Alucard Drain" {
+  type: minion, cost: 6, atk: 4, hp: 4
+  keywords: [charge, lifesteal]
+}
+
+card "Forte Sky" {
+  type: minion, cost: 6, atk: 5, hp: 1
+  keywords: [charge]
+}
+
+card "Bahamut Ruin" {
+  type: minion, cost: 8, atk: 8, hp: 8
+  on_play: { damage_other_minions(8) }
+}

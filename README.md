@@ -1,0 +1,164 @@
+# VeriDeck v3.7.0 — Automated Balance Regression Testing for Competitive Games
+
+**面向对抗类游戏的自动化平衡回归测试基础设施（C++20 + Python）：在 CI 阶段通过多样化策略搜索（MAP-Elites）与红队反制（Best-Response PSRO）主动发现失衡组合、录制可复现反例见证并阻止失衡补丁合并。**
+
+```text
+卡牌/规则修改 (patch.json / .card DSL)
+  -> 零分配 C++20 引擎 & 战术 IS-MCTS (带规则内容指纹校验的 CRN 基线缓存)
+  -> 2D MAP-Elites + 红队 Best-Response PSRO (有限预算经验可利用度 + 可复现反例见证)
+  -> 逐卡配对显著性门控 + Home-Advantage BT-MM / 座位均衡 EB / α-Rank / BH-FDR
+  -> CI 平衡回归门禁 (exit 0 PASS / exit 2 FAIL) + 离线 Diff/Witness HTML 报告 + 独立复测自动调平
+```
+
+### 实际支持范围（Scope & Capability Matrix）
+
+| 游戏/数据形态 | 支持深度 | 说明 |
+| :--- | :--- | :--- |
+| **自定义 `.card` DSL 卡牌游戏** | **核心全链路支持** | 零分配状态机、MAP-Elites、红队 PSRO、可复现见证回放、`--verify-patch` CI 门禁与自动调平 |
+| **9 款风格化卡牌原型** (`rules/experiments/`) | **实验原型** | 炉石/MTG/影之诗/LoR/百闻牌/七圣召唤/游戏王极速/宝可梦/光环快攻等机制子集原型，非商业游戏完整模拟器 |
+| **任意外部战斗模拟器** (`python/external_sim_bridge.py`) | **零 DSL 桥接 + 自动调平** | 支持 Python `ExternalGameAdapter`、跨语言 `SubprocessSimAdapter` / 多进程持久池 **`SubprocessSimPool`**（零胶水 CLI `exit 0/2` + `1w == Nw` 含双生见证比特级一致）、**双生反事实见证回放**、GitHub PR 审计报告 (`pr_comment.py`) 与通用连续/离散多目标自动调平 (`external_auto_balance.py`) |
+| **五子棋 / 连珠** (`--engine gomoku`) | **原生引擎适配** | 基于 `TwoPlayerGame` / `HasRolloutPolicy` 概念，支持 Renju/Swap1/Pro 与规则参数扫描 |
+| **外部 PvP / MOBA / LoCM 遥测** | **统计审计接入** | 通过 `verideck.telemetry.v1` / CSV 导入，提供 BT-MM、座位均衡 EB、$\alpha$-Rank、BH-FDR 与离线 SVG 报告 |
+
+## 核心特性
+
+1. **通用双人博弈底座 (`verideck::core`) 与双原生引擎**：
+   - C++20 零虚函数概念 `TwoPlayerGame<E>` 与可选 `HasRolloutPolicy<E>`，统一支撑 CCG 卡牌引擎（`CcgMatchAdapter`）与原生 2D 五子棋/连珠引擎（`GomokuEngine`：Renju 长连/三三/跳活三/四四禁手、Swap1 防二次互换、Pro 开局与行动方必杀冲四估值）。
+   - 开放 `verideck.telemetry.v1` 外部协议（详见 `docs/EXTERNAL_PROTOCOL.md`），内置 `examples/import_external_csv.py` 与 `examples/locm_archetype_matches.csv`（180 局 6 原型 LoCM 风格外部基准样例数据集，非官方比赛原始日志），一键导入 CSV/JSONL 对局日志并生成含 3 张离线 SVG 的统计审计报告。
+2. **博弈大脑（v2.2 + Phase A 精修）**：
+   - 零拷贝 O(1)/动作战术 Rollout、CCG 公开信号信念加权确定化（`determinize_belief`）、1-Ply 确定性斩杀与 LCB 根节点选择、索引安全 RAVE/GRAVE AMAF（同行动方校验）。
+3. **无偏统计与博弈论求解核（v2.1）**：
+   - 联合估计实体强度与全局先手系数 $\gamma$ 的 **Home-Advantage Bradley-Terry (MM)**、调和有效样本量**座位均衡 Empirical Bayes** 稀疏矩阵收缩、纯 C++ MWU 最大熵纳什与 $\alpha$-Rank、**BH-FDR (`q <= 0.10`)** 多重检验门控、Sequential Racing（16/32 对早停）与对称棋类 `symmetry` 模式。
+4. **真 QD MAP-Elites + Best-Response 红队与轻量 PSRO（v2.3.1）**：
+   - **自适应 2D MAP-Elites**：按合法构筑卡组均费样本四分位切分 4 档曲线，跨代竞争采用 4 局镜像直接对抗消除弱鸡占坑，并每代 30% 父母反哺进化。
+   - **无偏红队反制 (`--red-team`)**：Stage 1 末代轻量 IS-MCTS 精排（含 MAP-Elites 异构代表防漏慢热 Combo）→ Stage 2a 独立验证集选冠 → Stage 2b 全新种子仅测唯一冠军的 Final Hold-out（彻底消除 Max-of-K 选择偏置），按同口径棋力补算 PSRO 扩充行列并导出完整终态矩阵与权重。
+5. **CI 数值回归门禁与多目标自动调平（v2.4.1）**：
+   - **`--verify-patch <patch.json>`（C++20 零外部依赖）**：原生递归下降 JSON 解析器（严格白名单防拼错静默放行、拦截重复卡名、支持 `\uXXXX` UTF-8 转义）；统一对齐终态 `residual_exploitability` 与 `UNCOUNTERED_THREAT` 门禁及先手偏差绝对红线；支持 `--baseline-cache <file>` 基线快照缓存提速 ~2×，按门禁返回退出码 `0`（PASS）或 `2`（FAIL）。
+   - **三阶段防过拟合自动调平 (`python/auto_balance.py`)**：Step 1 诊断（传入 `--seed` 并自动识别单卡+全局规则候选）→ Step 2 在 `--train-seed` 上复用基线缓存做单卡+规则联合搜索 → Step 3a 在 `--holdout-seed` + `--psro-rounds 2` 选优 → Step 3b 在全新 `--final-seed` 对唯一冠军做无偏最终确认。
+6. **机制深度升级 + 跨规则启发式自动蒸馏（v2.5.0 ~ v2.5.1）**：
+   - **持续光环与隐藏信息安全奥秘响应窗口**：DSL 原生支持 `aura_ally_atk` / `aura_ally_hp` / `aura_spell_cost_delta`（离场不动点收回，`pending_destroy` 确保 `+HP` 光环绝不免疫 `destroy` / 剧毒）与 `secret_trigger` / `secret_effect` / `counter_spell()`；`determinize` 与 `determinize_belief` 将对手暗置奥秘纳入 `hand ∪ deck ∪ secrets` 无放回联合重采样，杜绝 IS-MCTS 信息泄露。
+   - **无 PyTorch 跨规则启发式蒸馏 (`python/distill_heuristic.py`)**：CLI 新增 `--export-heuristic-data <csv>`、`--weights <json>`（全管线透传至 `--verify-patch` / `--baseline-cache` / `--sweep-rule` / `--sweep-card`）与配对 CRN 检验 `--compare-weights <json>`；Python 端采用按对局等权样本加权 + `match_id` 80/20 切分 + SciPy `L-BFGS-B` 非负先验收缩逻辑回归，随后以配对 SE/$z$ 门禁验收。
+7. **热路径零堆分配 + 同回合 MCTS 子树复用 + 10 规则跨游戏基准套件（v2.6.0 ~ v3.0.3）**：
+   - **`SmallVector<Action, 48>` 与可复用 Arena 池**：热路径动作生成与战术 Rollout 全面切换至栈内联零堆分配（超限自动无损溢出到堆）。
+   - **六重隔离主干剪枝子树复用与 `--benchmark-mcts`**：通过 `(engine, match_uid, action_seq, turn_number, observer, stochastic_epoch)` 六重隔离 + 敌方无暗置奥秘门控安全复用子树；`<60` iters 自动关闭缓存/复用实现零开销冷启动，`>=60` iters 启用**主干剪枝保均值半衰减**（`compact_subtree` 剔除 `old_v < 2` 僵尸节点并同步收紧 `avail_count = new_v`，至多抵扣 25% 预算）。80 iters 10 规则基准中 8/9 可命中规则提速 `1.01x–1.09x`（均值 `1.05x`），棋力统计中性（均值 `49.5%`）。
+   - **10 规则全量基准套件 (`benchmarks/run_suite.py`)**：一键覆盖 Core Duel + 9 款游戏规则原型（默认 `--bench-iters 80`），生成 `benchmarks/BENCHMARK_REPORT.md` 与离线 SVG 看板 `benchmarks/benchmark_dashboard.html`。
+8. **C ABI + 零依赖 Python 绑定 + GitHub Actions CI + 论文级消融与真实求解器基准（v3.0.0 ~ v3.0.3）**：
+   - **跨平台 C ABI (`verideck_capi`) 与 `python/verideck_py.py`**：零 pybind11/Cython 依赖的 `ctypes` 绑定（含 Windows `os.add_dll_directory` 兼容、卡组/动作边界校验与 `dsl_text + weights_json_path` 透传），完整暴露引擎步进、IS-MCTS 搜索与 `--verify-patch`（`psro_rounds=2`）CI 门禁；内置 `.github/workflows/verideck-ci.yml` 双平台 CI 流水线。
+   - **论文级 6 游戏消融与生产求解器基准**：`--ablate-mcts` + `benchmarks/run_ablation.py`（6 款异构规则 1,200 局配对 CRN 消融，根节点禁 AMAF + `rave_bias=0.50` 消除顺序敏感退化，Full vs Vanilla 均值 **80.4%**，自动导出 LaTeX 表格）与 `benchmarks/run_external_bench.py`（直接调用 `analyze_report.py` 真实生产求解器，50 轮强座位混杂测试中 Home-Advantage BT-MM 将循环赛 WR RMSE 从 `9.54%` 降至 **`6.72%`**（降幅 **29.5%**）、全矩阵 Pairwise RMSE 从 `24.06%` 降至 **`9.12%`**，Spearman $\rho$ 提升至 **`0.923`**）。
+
+9. **自动化平衡回归测试与植入失衡基准套件（v3.1.0 ~ v3.1.1）**：
+   - **跨规则零污染缓存 (`ruleset_fp`)**：基线快照缓存现绑定 `CardDatabase` 全量 64-bit FNV-1a 内容指纹（覆盖全部全局规则、阵营表、卡牌属性、光环/奥秘与字节码）、缓存格式版本与引擎版本，彻底杜绝跨规则/改卡复用陈旧基线造成的误判。
+   - **逐卡配对显著性门控 + 可复现反例见证 (Witness Replay) + 自定义目标权重 (`loss_weights`)**：`--verify-patch` 直检被修改卡的带符号显著漂移（`swing_z >= 1.96`，含跨零翻转保护）与全池多重检验保护溢出，并将有限预算红队输出明确标定为**经验可利用度（Empirical Exploitability, BR lower bound）**，自动录制含种子、卡表与逐回合操作序列的可复现反例见证（同步渲染至 HTML Diff 04 节）；`patch.json` 支持自定义 `loss_weights` 目标权重。
+   - **8 场景植入失衡回归基准 (`benchmarks/run_regression_bench.py`)**：覆盖 2 个阴性对照、5 类植入失衡与 1 个跨规则缓存投毒对照（含严格归因关键字校验），实测平均门禁耗时 `7.12s`（详见 `benchmarks/REGRESSION_BENCHMARK_REPORT.md`）；`.github/workflows/verideck-ci.yml` 同步启用正反例红队门禁与缓存隔离测试，`auto_balance.py` 强制执行 Step 3b 独立最终复测。
+10. **v3.2.0 ~ v3.3.1 跨版本反事实门禁 + 跨语言 JSON-Stdio 子进程桥接 + 自适应 Stage-2a / 多目标 Pareto 调平 + 高维相变/真实公开赛基准**：
+   - **C++20 门禁与统计精修（51 组 `-Werror` 单测全通过）**：64-bit `seed`/`witness_seed` 改用十进制字符串（`seed_str`/`witness_seed_str` + `std::stoull`）杜绝 JSON 精度截断；**Cross-Version Meta Break** 升级为严格 **CRN 反事实差分检验**（同批 24 对种子并行评测 `patched_engine` 与 `base_engine`，需同时满足 `ci_low > 0.54`、`exploit > max_cross_version_exploit` 与因果抬升 `diff > 8% && diff_z >= 2.0`，同步导出 `base_wr`/`causal_delta`/`diff_z`）并配套垄断级 Meta 熵崩塌门禁（`min_entropy_drop=0.35 && norm_entropy < 0.35`）；8 场景植入失衡回归基准实测 **8/8 全中**（**Recall `5/5 (100.0%)`**、**FPR `0/3 (0.0%)`**、平均耗时 **`8.63s`**，详见 `benchmarks/REGRESSION_BENCHMARK_REPORT.md`）。
+   - **零 DSL 外部模拟器桥接 + 跨语言 JSON-Lines 子进程协议 + 双向数值表映射**：`python/external_sim_bridge.py` 提供 Python `ExternalGameAdapter` 与跨语言 **`SubprocessSimAdapter`**（持久 `stdin`/`stdout` JSON-Lines 协议，详见 `docs/EXTERNAL_PROTOCOL.md`；`examples/mock_stdio_combat_server.py --self-test` 实测干净补丁 `1.61s` PASS，植入漏洞精确触发反事实跨版本门禁 `95.8% vs 2.1% base, z=20.48` + 26 条 Witness 战报）；`python/table_patch_mapper.py` 支持单行/多行 `.card` DSL 与 CSV/TSV 数值表双向幂等 `diff`/`apply`/`extract-dsl`。
+   - **625 场维度相变搜索基准 + FIDE 2024 真实锦标赛验证**：`benchmarks/run_search_algo_bench.py` 基于 `S0_clean` / `S0_large_clean` 收敛 Nash 基线（干净环境残余可利用度 `2.8%` / `0.0%`）横向对比 5 种算法跨小空间 `C(14,4)=1,001` 与高维空间 `C(24,6)=134,596`（`0.141%` 漏洞基率）：高维下 `Random Search` 骤降至 `14.0%`、`Plain GA` 跌至 `10.0%`（陷阱场景 `S5` 仅 `8.0%`），而 **`MAP-Elites + Adaptive Stage-2a (VeriDeck)`** 在高维取得 **`22.0%` Recall / `11.6%` Hold-out Exploit（全算法第一，其中 `S5` 达 `24.0%` 为 Plain GA 的 3.0×）**、小空间 **`78.7%`**（较裸 `MAP-Elites` `+5.4%`），Part 2 真 3 轮 PSRO 将 `S1`/`S2`/`S3` 可利用度分别压降至 `15.6%`/`1.9%`/`0.0%`；**FIDE 2024 国际象棋候选人赛 56 盘真实公开对局基准**（`examples/fide_candidates_2024.csv` + `benchmarks/run_real_dataset_bench.py`）前半程预测后半程 28 盘异色复赛中 Home-Adv BT-MM（`Brier 0.0997`）与 Seat-Balanced EB（`0.0983`）优于原始 H2H（`0.1518`）与原始胜率（`0.1018`），并逼近赛前官方 FIDE Elo 参考线（`0.0996`）。
+
+11. **v3.4.0 独立编译 C++20 跨语言外部引擎 + 双分路 LoCM-1.2 外部案例 + 多届真实锦标赛 James-Stein EB + 交互式 Web 工作台**：
+   - **真跨语言独立 C++20 战斗服验证 (`examples/cpp_stdio_arena/arena_server.cpp`)**：零 VeriDeck 头文件依赖的纯 C++20 2D 站位/技能冷却/射程/AOE 战术竞技场，经 `SubprocessSimAdapter` 持久 JSON-Lines 管道实测跨进程吞吐 **`5,066 matches/sec`**，干净补丁 `0.78s` PASS，植入后排协同漏洞 `0.89s` FAIL（`100.0% WR vs 0.0% base, +100.0% causal, z=10.00` + 21 条 Witness 战报）。
+   - **双分路 LoCM-1.2 异构品类 4 场景基准 (`examples/locm_stdio_server.py` + `benchmarks/run_locm_case_study.py`)**：补齐 `external_sim_bridge.py` 固定种子 CRN 先手/节奏探针消除进化卡组漂移混杂，实测 **4/4 全绿**（`Recall = 3/3 = 100.0%`, `FPR = 0/1 = 0.0%`，详见 `benchmarks/LOCM_CASE_STUDY_REPORT.md`）。
+   - **多届真实公开锦标赛 + 零参数 James-Stein EB**：`analyze_report.py` 与 C++20 核同步新增 `shrink_bt_ratings_james_stein`（基于 Fisher 信息自动抑制小样本 BT logit 过自信）。
+   - **零依赖策划工作台双形态**：实时本地 HTTP 工作台 `python/workbench.py`（在线改表 + 一键运行 C++ `--verify-patch` 门禁 + 可点击 2D SVG Pareto 前沿 + `/api/export_static` 导出）与零 CDN 离线单文件生成器 `python/workbench_generator.py` 双双接入 GitHub Actions CI。
+12. **v3.5.0 多进程外部桥接池 + 零胶水 CI CLI + 3 届 168 盘 FIDE 基准 + 工作台外部引擎门禁面板**：
+   - **多进程持久管道池 (`SubprocessSimPool`) 与零胶水 CLI**：`python/external_sim_bridge.py` 新增整代批量派发 `simulate_batch` 与多进程池 `SubprocessSimPool`（主线程预抽 RNG 确保 `1w == Nw` 比特级一致，实测 `4w vs 1w` 加速 **`3.33×`**, `1.58s vs 5.25s`），并提供零胶水 CLI（`--base-cmd` / `--patched-cmd` / `--workers` / `--verify-parity` / `--out-workbench`，退出码 `0` PASS / `2` FAIL）；Cross-Version Stage-2a 升级为合取目标 `min(wr - 0.5, diff)` + 非镜像条件分布 + 全 MAP-Elites 归档筛选，双分路 LoCM-1.2 实测 3 组独立种子 × 4 场景 **12/12 全绿**（`Recall 100% / FPR 0%`）；`CMakeLists.txt` 为 MinGW 自动静态链接 `libgcc`/`libstdc++` 并同步同架构 `libwinpthread-1.dll`，消除原生 PowerShell 下 `0xC0000135` / `0xC000007B` 缺 DLL 或 32/64 位冲突。
+   - **真实公开赛基准扩容至 3 届 168 盘 (`N_test = 84`)**：新增并核验 `examples/fide_candidates_2020.csv`（2020–2021 叶卡捷琳堡 56 盘官赛，官方积分零误差），与 2022/2024 合并评测并披露 2020–2021 13 个月疫情休赛非平稳压力测试：Pooled White `55.65%`，样本外 Brier 从 `RawH2H 0.2113` / `RawWR 0.1373` / `BT-MM 0.1528` 降至 **`JS-BT 0.1301`** 与 **`Seat-Balanced EB 0.1294`**（相对 `RawH2H` 配对 $\Delta$Brier = **`-0.0819`**，95% Bootstrap CI **`[-0.1309, -0.0364]`** 强显著，逼近赛前 FIDE Elo `0.1196`）。
+   - **实时工作台 Panel 05 外部引擎门禁**：`python/workbench.py` 新增严格白名单 `GET /api/external_presets`、`POST /api/external_verify`（基于 `SubprocessSimPool`，零任意命令执行）、Panel 05 外部 JSON-Stdio 门禁/Witness 回放界面与 `--no-cli` 纯 Python 模式（实机 `--no-cli` 与全栈 `verideck_cli` 双模式 `--self-test` 全绿）。
+13. **v3.6.0 双生反事实见证回放 + GitHub PR 审计机器人 + 通用外部引擎多目标自动调平**：
+   - **Counterfactual Twin Witness Replay & 非镜像跨版本全栈对齐**：`cpp/src/patch.cpp` 与 `python/external_sim_bridge.py` 同步对齐非镜像基线对手条件分布，并在 Stage 2b 确定性录制**同种子基线 vs 补丁双生见证回放**（`cross_version.witness`，含 `causal_flip` 标志、双边胜者/回合数与逐回合战报），同步渲染于 `analyze_report.py` HTML 04 节、`workbench.py` Panel 03/05 与离线 `workbench_generator.py`；`verideck_tests` 扩至 **53 组 Release `-Werror` 单测**。
+   - **GitHub PR 平衡审计报告生成器 (`python/pr_comment.py`)**：零外部依赖将 C++ `--verify-patch` 或外部桥接 JSON + 可选 Pareto 前沿一键渲染为可折叠 GFM PR 评论与 `$GITHUB_STEP_SUMMARY`（含双生 `CAUSAL FLIP` 见证对比表、Windows 路径反斜杠安全代码跨度），并接入 `external_sim_bridge.py --out-pr-md` 与双平台 CI。
+   - **通用外部引擎连续/离散多目标自动调平 (`python/external_auto_balance.py`)**：面向任意 JSON-Stdio 外部战斗服的 3 种子防过拟合混合模因进化策略（LHS 分层初始化 + 指标解耦交叉 + Hooke-Jeeves 坐标步 + CMA 对数线性精英权重 + `cached_base` 基线缓存跨版本损失），支持策划自定义目标（`--target-p0-wr` / `--target-entropy` / `--target-avg-turns`）与 Pareto 前沿；`--self-test` 实测 `19.78s` 内黑盒联合修复双漏洞编译期 C++20 竞技场（`sniper_chrono_mult 2.35 -> 1.125`, `p0_speed_bonus +0.35 -> +0.053`，终态 Loss `3.3400 -> 0.6852 (-2.6548)`，CI Gate `PASS`）。
+14. **v3.7.0 多种子门禁消融实证 + RBF 代理辅助 3D/5D 外部调平 + 开源 CI 封装与多语言实战演练**：
+   - **120 场多种子配对门禁消融基准 (`benchmarks/run_gate_ablation_bench.py`)**：跨 5 组独立随机种子 × 6 类双引擎场景（C++20 竞技场 + LoCM-1.2）对 4 组门禁变体做同快照精确配对消融（`49.01s`）：去掉跨版本门禁的 `V0_IntraOnly` 召回暴跌至 **`7/20 (35.0%)`**（`cpp_synergy 1/5`、`locm_item 1/5`、`locm_burn 0/5`），而 **`V3_VeriDeck_Full`（非镜像 + 合取选冠 + MAP-Elites 全归档）** 达 **`19/20 (95.0%)` Recall `[76.4%, 99.1%]`、`0/10 (0.0%)` FPR**（`locm_burn` 从 `3/5` 升至 `5/5`，详见 `benchmarks/GATE_ABLATION_REPORT.md`）。
+   - **C++20 5D 竞技场 + RBF 代理辅助高维自动调平 + 工作台 Panel 05 一键修复**：`arena_server.cpp` 扩展至 5 维平衡旋钮；`external_auto_balance.py` 引入零依赖高斯 `RbfSurrogate`（LCB 预筛 64 虚拟候选），2D 自测将终态 Loss 压降至 **`0.4263` (`-2.9137`, `Exploit=0.0%`, `2` Pareto 点)**，3D 自测 `30.23s` 内将三参数漏洞修复至 **`P0=50.0%`、Loss `2.8850 → 0.2416 (-2.6434)`、`CI Gate=PASS`**；`workbench.py` Panel 05 新增白名单 `POST /api/external_autobalance` 一键修复闭环。
+   - **开源基础设施封装 + 多语言 SDK + 3 场全链路实战演练**：新增 `pyproject.toml`、统一 CLI `python/verideck_cli.py`（`verideck gate|autobalance|pr-comment|analyze|workbench|table|drill`）、防 Shell 注入的可复用 GitHub Composite Action `action.yml` 与 4 语言 JSON-Stdio 模板（`examples/sdk_templates/{node_stdio_server.mjs,UnityHeadlessServer.cs,rust_stdio_server.rs,go_stdio_server.go}`）；`benchmarks/run_live_combat_drill.py` 实测 **3/3 场端到端实战演练全绿（`78.11s`）**，覆盖 CCG 策划 CSV 事故闭环、C++20 5D 三漏洞 RBF 自动修复与 LoCM-1.2 + **实机 Node.js ES-Module 战斗服**（`workers=4`, `1w==4w` 100% 比特级一致、`CAUSAL FLIP` 精准阻断，详见 `benchmarks/LIVE_COMBAT_DRILL_REPORT.md`）。
+
+## 快速开始
+
+### 1. 编译 C++ 引擎（含 `verideck_capi` 动态库）并运行 53 组 Release 单元测试
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build --output-on-failure
+```
+
+### 2. 运行植入失衡回归基准套件（验证召回率、误报率与反例见证）
+
+```bash
+python benchmarks/run_regression_bench.py --cli ./build/verideck_cli --games 40 --iterations 25 --threads 4
+```
+
+### 3. 运行 CCG 完整审计 + 红队 PSRO + HTML 报告
+
+```bash
+./build/verideck_cli --rules rules/core_duel.card --games 120 --iterations 40 --threads 4 --red-team --psro-rounds 2 --out report_v310.json
+python python/analyze_report.py report_v310.json --html report_v310.html --title "Core Duel v3.1.0"
+```
+
+### 4. 运行跨语言外部战斗服（C++20 / LoCM-1.2）、交互式 Web 工作台与全套基准
+
+```bash
+python python/table_patch_mapper.py --self-test
+python examples/run_cpp_stdio_gate.py --workers 4 --out-json cpp_arena_gate.json
+python benchmarks/run_locm_case_study.py --workers 4
+python python/verideck_cli.py version
+python python/verideck_cli.py gate --base-cmd "node examples/sdk_templates/node_stdio_server.mjs --synergy-mult 1.05" --patched-cmd "node examples/sdk_templates/node_stdio_server.mjs --synergy-mult 2.40" --workers 4 --out-pr-md node_pr.md
+python python/external_auto_balance.py --self-test-3d --workers 4
+python benchmarks/run_gate_ablation_bench.py --seeds 5 --workers 4
+python benchmarks/run_live_combat_drill.py --workers 4
+python python/workbench.py --port 8765
+python python/workbench_generator.py --self-test --out workbench_demo.html
+python benchmarks/run_search_algo_bench.py --trials 25 --budget 640
+python benchmarks/run_real_dataset_bench.py
+```
+
+### 5. 运行 `--verify-patch` CI 数值回归门禁（退出码 `0` PASS / `2` FAIL）
+
+```bash
+./build/verideck_cli --rules rules/core_duel.card --verify-patch patch.json --games 60 --iterations 25 --threads 4 --seed 24001 --out patch_verify.json
+python python/analyze_report.py patch_verify.json --html patch_diff.html
+```
+
+### 6. 运行三阶段防过拟合多目标自动调平 & 跨规则启发式自动蒸馏
+
+```bash
+python python/auto_balance.py --cli ./build/verideck_cli --rules rules/core_duel.card --top-cards 2 --games 40 --iterations 25 --threads 4 --train-seed 241001 --holdout-seed 249009 --out-patch recommended_patch.json --out-html recommended_patch.html
+
+# 跨规则启发式自动蒸馏（零 PyTorch，纯 SciPy L-BFGS-B + 独立种子 CRN 镜像 A/B 门禁）
+python python/distill_heuristic.py --cli ./build/verideck_cli --rules rules/core_duel.card --out core_duel_weights.json --games 120 --iterations 30 --ab-games 100 --ab-iterations 30 --threads 4
+```
+
+### 7. 导入外部对局 CSV 基准并生成审计报告
+
+```bash
+python examples/import_external_csv.py examples/locm_archetype_matches.csv --out locm_telemetry.json
+python python/analyze_report.py locm_telemetry.json --html locm_report.html
+```
+
+### 8. 运行五子棋连珠引擎或规则扫描
+
+```bash
+./build/verideck_cli --engine gomoku --board-size 9 --gomoku-renju --games 60 --iterations 30 --threads 4 --out gomoku_v303.json
+python python/analyze_report.py gomoku_v303.json --html gomoku_v303.html --title "Gomoku 9x9 Renju"
+
+./build/verideck_cli --rules rules/experiments/exp_shadowverse.card --games 200 --iterations 30 --threads 4 --sweep-rule evolve_unlock_turn:3,4,5,6 --out sv_rule_sweep.json
+python python/analyze_report.py sv_rule_sweep.json
+```
+
+## 版本里程碑
+
+- [x] **v0.1 ~ v1.4**：零分配 C++20 状态机、声明式 `.card` DSL、6 款主流卡牌规则原型、规则归一化启发式与相位精确跳费、双轨消融与双管线 1D 扫描（22 组单测）
+- [x] **v2.0 ~ v2.1**：通用 `TwoPlayerGame` 底座、五子棋/连珠引擎、外部遥测协议 `verideck.telemetry.v1`、Home-Advantage BT-MM、座位均衡 EB、$\alpha$-Rank、BH-FDR 与 3 张外部离线 SVG（28 组单测）
+- [x] **v2.2 + Phase A**：`HasRolloutPolicy` 战术 Rollout、信念加权确定化、LCB 根选择、GRAVE 同边校验、BH-FDR 门控与对称棋类模式（30 组单测）
+- [x] **v2.3.1**：真 QD 2D MAP-Elites（卡组均费分箱 + 跨代直接对抗 + 父母反哺）、Stage 1 MCTS 精排 + Stage 2a/2b 隔离偏置红队 PSRO 闭环、终态矩阵 JSON 导出与连珠残局全禁手防护（32 组单测）
+- [x] **v2.4.0 ~ v2.4.1**：`--verify-patch` C++20 原生 CI 回归门禁（严格白名单/Unicode/终态残余可利用度/`UNCOUNTERED_THREAT` 门禁/`--baseline-cache` 2× 提速）、`auto_balance.py` 单卡+规则联合搜索与 Step 3b 无偏最终确认、外部 CSV/JSONL 转换适配器与小样本 `UNDERPOWERED` 修复（35 组单测）
+- [x] **v2.5.0 ~ v2.5.1**：零堆分配持续光环 + 隐藏信息安全奥秘窗口（`pending_destroy` 修复光环免疫消灭/剧毒、`determinize`/`determinize_belief` 联合重采样隐藏奥秘、反制短路防连烧、Rollout 斩杀受奥秘门控）+ 共享 `mini_json.hpp` + `--weights` 全管线透传与缓存指纹 + 按对局等权启发式蒸馏与配对 CRN A/B 检验（39 组单测）
+- [x] **v2.6.0**：热路径 `SmallVector<Action, 48>` 零堆分配 + 同回合 MCTS 子树复用与 `--benchmark-mcts` 压测 + 7 规则跨游戏基准套件 `benchmarks/run_suite.py`（Markdown 报告 + 离线 SVG 看板；41 组 Release `-Werror` 单测零警告全通过）
+- [x] **v3.0.0 ~ v3.0.3**：跨平台 C ABI (`verideck_capi`) + 零依赖 Python `ctypes` 绑定 (`python/verideck_py.py`) + GitHub Actions 双平台 CI + 10 规则基准套件（默认 80 iters）与 6 游戏 1,200 局配对 CRN 消融 + 直接调用生产求解器的外部基准（循环赛 WR RMSE 与全矩阵 Pairwise RMSE 双指标对齐）+ 终版审查收口（46 组 Release `-Werror` 单测全通过）
+- [x] **v3.1.0 ~ v3.1.1**：战略聚焦**自动化平衡回归测试（Automated Balance Regression Testing）**——修复基线缓存跨规则污染（`database_fingerprint` FNV-1a 全量规则/字节码内容指纹 + 引擎/缓存版本强校验）、升级逐卡配对显著性门控（含跨零翻转保护与全池多重检验防误报）、补齐红队可复现反例见证（`witness_seed`/`br_deck`/`replay_log` + HTML 04 节渲染）与经验可利用度明确口径、支持 `patch.json` 自定义 `loss_weights`、强制 `auto_balance.py` 独立最终复测、升级 CI 为正反例红队+缓存隔离门禁、新增 8 场景植入失衡回归基准（含严格归因校验）；**49 组 Release `-Werror` 单测零警告全通过**
+- [x] **v3.2.0 ~ v3.3.1**：跨版本 CRN 反事实 Meta Break 门禁 + PSRO 终态熵同步 + 垄断级 Meta 熵崩塌门禁 + 8 场景回归基准 **8/8 全绿（Recall `5/5 = 100.0%`, FPR `0/3 = 0.0%`）**；零 DSL 跨语言 **`SubprocessSimAdapter`**（异步 `stderr` 防死锁 + RPC 超时熔断）、**多目标 Pareto 自动调平**（`auto_balance.py` Loss × EditCost 合规前沿）与双向数值表 `table_patch_mapper.py`；**625 场小空间 vs 高维（`C(24,6)=134,596`）相变搜索基准**（`MAP-Elites + Adaptive Stage-2a` 高维 `22.0%` Recall / `11.6%` Exploit 全算法第一、`S5` 达 `24.0%` 为 Plain GA 的 3.0×）；**51 组 Release `-Werror` 单测零警告全通过**
+- [x] **v3.4.0**：独立编译零依赖 **C++20 2D 站位战术竞技场外部战斗服**（`verideck_cpp_arena_demo`，实测跨进程管道吞吐 **`5,066 matches/sec`**，反事实跨版本门禁 `z=10.00`）；**双分路 LoCM-1.2 4 场景外部案例**（补齐固定种子 CRN 先手/节奏探针，实测 **Recall `3/3 (100%)` / FPR `0/1 (0%)`**）；**多届 FIDE Candidates 2022 + 2024（112 盘官赛，`N=56` 异色复赛）真实基准** + 零参数 **Fisher 信息 James-Stein 经验贝叶斯收缩**（`Seat-Balanced EB Brier 0.1267`，相对 `Raw H2H` 95% Bootstrap CI `[-0.1313, -0.0136]` 统计显著）；**零依赖实时 Web 策划工作台 (`python/workbench.py`)** + 离线单文件工作台生成器 (`python/workbench_generator.py`) 全量接入双平台 CI
+- [x] **v3.5.0**：**多进程持久管道池 (`SubprocessSimPool`) + 零胶水 CI CLI**（整代批量 `simulate_batch` 实测 `4w vs 1w` 加速 **`3.33×`** 且 100% 比特级一致，退出码 `0`/`2`）；C++/Python 两侧 Cross-Version Stage-2a 升级合取目标 `min(wr - 0.5, diff)` + 非镜像条件分布 + 全 MAP-Elites 归档筛选（LoCM-1.2 3 种子 × 4 场景 **12/12 全绿**）；**3 届 168 盘 FIDE 真实公开赛基准 (`N_test=84`)**（`SeatEB Brier 0.1294` vs `RawH2H 0.2113`，95% Bootstrap CI `[-0.1309, -0.0364]` 强显著）；实时工作台 **Panel 05 外部 JSON-Stdio 引擎门禁**与 MinGW 同架构 `libwinpthread-1.dll` 自动部署（无 MinGW PATH 原生 PowerShell 全栈通绿；**52 组 Release `-Werror` 单测零警告全通过**）
+- [x] **v3.6.0**：**双生反事实见证回放 (`cross_version.witness`) & C++/Python 非镜像跨版本对齐**（同种子并排录制 Baseline vs Patched 回放与 `CAUSAL FLIP` 判定，贯通 C++ CLI / `external_sim_bridge.py` / `analyze_report.py` / 实时与离线双工作台）；**GitHub PR 平衡审计报告生成器 (`python/pr_comment.py`)** 与 `$GITHUB_STEP_SUMMARY` CI 接入；**通用外部引擎连续/离散多目标自动调平 (`python/external_auto_balance.py`)**（基线缓存跨版本修复 + LHS/指标解耦交叉/CMA 混合模因 ES + 3 种子防过拟合，实测 `19.78s` 联合修复双漏洞 C++20 竞技场至 `Gate=PASS`、`Loss -2.6548`）；**53 组 Release `-Werror` 单测 + 23 个 Python 脚本 + 8/8 C++ 回归基准 (`Mean 6.84s`) + 4/4 LoCM 案例全绿封版**
+- [x] **v3.7.0**：**120 场多种子配对门禁消融基准 (`benchmarks/run_gate_ablation_bench.py`)**（Full Gate Recall **`19/20 = 95.0%`**, FPR **`0/10 = 0.0%`** vs 无跨版本 `IntraOnly` **`35.0%`**）；**C++20 5D 竞技场 + 零依赖高斯 `RbfSurrogate` 代理辅助高维调平**（2D 终态 Loss `-2.9137` / `Exploit=0.0%`、3D 终态 Loss `-2.6434` / `P0=50.0%` / `Gate=PASS`）+ **工作台 Panel 05 一键修复**；**开源 CI 封装**（`pyproject.toml` + 统一 `verideck` CLI + 防注入 `action.yml` + Node/C#/Rust/Go 4 语言 SDK 模板）；**3/3 场端到端实战演练全绿**（`78.11s`，覆盖 C++20 CCG、C++20 5D、LoCM-1.2 与实机 Node.js ES-Module 服务，**53 组 C++ 单测 + 26 个 Python 脚本原生 PowerShell 全绿**）

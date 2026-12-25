@@ -1,0 +1,23 @@
+# Build directories & IDE caches
+build/
+cmake-build-*/
+.idea/
+.vscode/
+*.suo
+*.user
+
+# Python bytecode & packaging
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+*.egg
+
+# Temporary outputs & generated local reports
+verideck_artifacts/
+*.tmp
+*.log
+verideck_workbench.html
+recommended_patch.json
+patch_comparison.html

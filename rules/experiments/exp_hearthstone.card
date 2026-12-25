@@ -1,0 +1,135 @@
+// VeriDeck 市场对标实验 01：炉石传说 (Hearthstone) v2.5 完整核心规则原型 (21 张牌)
+// v2.5 机制还原：英雄技能、职业构筑限制、圣盾/护甲/冰冻 + 持续光环(暴风城勇士/巫师学徒) + 奥秘反制(法术反制)
+
+game {
+  hero_hp: 30
+  starting_hand: 3
+  max_hand: 8
+  max_board: 5
+  max_mana: 10
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 1
+  max_turns: 40
+  max_factions: 1
+  hero_power_cost: 2
+  hero_power: { damage(enemy_hero, 1) }
+}
+
+// === 中立随从 (10 张，20 份) ===
+card "Elven Archer" {
+  type: minion, cost: 1, atk: 1, hp: 1, target: enemy_any
+  on_play: { damage(target, 1) }
+}
+
+card "Argent Squire" {
+  type: minion, cost: 1, atk: 1, hp: 1
+  keywords: [divine_shield]
+}
+
+card "Knife Juggler Proto" {
+  type: minion, cost: 2, atk: 3, hp: 2
+  on_play: { damage(random_enemy_minion, 1) }
+}
+
+card "Loot Hoarder HS" {
+  type: minion, cost: 2, atk: 2, hp: 1
+  on_death: { draw(self, 1) }
+}
+
+card "Harvest Golem" {
+  type: minion, cost: 3, atk: 2, hp: 3
+  on_death: { summon(2, 1) }
+}
+
+card "Shattered Sun Cleric" {
+  type: minion, cost: 3, atk: 3, hp: 2, target: friendly_minion
+  on_play: { buff(target, 1, 1) }
+}
+
+card "Chillwind Yeti" {
+  type: minion, cost: 4, atk: 4, hp: 5
+}
+
+card "Senjin Shieldmasta" {
+  type: minion, cost: 4, atk: 3, hp: 5
+  keywords: [taunt]
+}
+
+card "Azure Drake" {
+  type: minion, cost: 5, atk: 4, hp: 4
+  on_play: { draw(self, 1) }
+}
+
+card "Leeroy Finisher" {
+  type: minion, cost: 5, atk: 6, hp: 2
+  keywords: [charge]
+}
+
+card "Stormwind Champion" {
+  type: minion, cost: 6, atk: 5, hp: 5
+  aura_ally_atk: 1
+  aura_ally_hp: 1
+}
+
+// === 法师职业牌 (mage, 4 张) ===
+card "Frostbolt HS" {
+  type: spell, faction: "mage", cost: 2, target: enemy_any
+  on_play: {
+    damage(target, 3)
+    freeze(target)
+  }
+}
+
+card "Arcane Intellect HS" {
+  type: spell, faction: "mage", cost: 3
+  on_play: { draw(self, 2) }
+}
+
+card "Fireball HS" {
+  type: spell, faction: "mage", cost: 4, target: enemy_any
+  on_play: { damage(target, 6) }
+}
+
+card "Sorcerer Apprentice" {
+  type: minion, faction: "mage", cost: 2, atk: 3, hp: 2
+  aura_spell_cost_delta: -1
+}
+
+card "Counterspell HS" {
+  type: spell, faction: "mage", cost: 3
+  secret_trigger: on_enemy_spell
+  secret_effect: { counter_spell() }
+}
+
+card "Flamestrike" {
+  type: spell, faction: "mage", cost: 7
+  on_play: { damage_all_enemies(4) }
+}
+
+// === 圣骑士/战士防战职业牌 (guardian, 4 张) ===
+card "Shielded Minibot" {
+  type: minion, faction: "guardian", cost: 2, atk: 2, hp: 2
+  keywords: [divine_shield]
+}
+
+card "Shield Block" {
+  type: spell, faction: "guardian", cost: 3
+  on_play: {
+    armor(self, 5)
+    draw(self, 1)
+  }
+}
+
+card "Consecration" {
+  type: spell, faction: "guardian", cost: 4
+  on_play: {
+    damage_all_enemies(2)
+    damage(enemy_hero, 2)
+  }
+}
+
+card "Sludge Belcher" {
+  type: minion, faction: "guardian", cost: 5, atk: 3, hp: 5
+  keywords: [taunt]
+  on_death: { summon(1, 2) }
+}

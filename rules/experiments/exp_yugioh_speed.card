@@ -1,0 +1,95 @@
+// VeriDeck 市场对标实验 07：游戏王决斗链接 (Yu-Gi-Oh! Speed Duel) 规则原型 (16 张牌)
+// 机制特点：低血量(20 HP)、3 格窄怪兽区(max_board: 3)、高频陷阱奥秘(Mirror Force/Trap Hole/Solemn)、直接破坏与高速斩杀
+
+game {
+  hero_hp: 20
+  starting_hand: 4
+  max_hand: 7
+  max_board: 3
+  max_mana: 6
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 1
+  max_turns: 24
+}
+
+card "Kuriboh Guard" {
+  type: minion, cost: 1, atk: 1, hp: 2
+  keywords: [taunt]
+  on_play: { armor(self, 2) }
+}
+
+card "Celtic Guardian" {
+  type: minion, cost: 1, atk: 2, hp: 2
+}
+
+card "Axe Raider" {
+  type: minion, cost: 2, atk: 4, hp: 2
+}
+
+card "Vorser Raider" {
+  type: minion, cost: 2, atk: 3, hp: 3
+  keywords: [trample]
+}
+
+card "Man-Eater Bug" {
+  type: minion, cost: 2, atk: 1, hp: 1, target: enemy_minion
+  on_play: { destroy(target) }
+}
+
+card "Summoned Skull" {
+  type: minion, cost: 4, atk: 6, hp: 4
+  keywords: [trample]
+}
+
+card "Dark Magician" {
+  type: minion, cost: 4, atk: 5, hp: 5
+  aura_spell_cost_delta: -1
+}
+
+card "Blue-Eyes White Dragon" {
+  type: minion, cost: 6, atk: 8, hp: 6
+  keywords: [trample, rush]
+}
+
+card "Buster Blader" {
+  type: minion, cost: 5, atk: 6, hp: 5
+  aura_ally_atk: 1
+}
+
+card "Cyber Dragon" {
+  type: minion, cost: 3, atk: 4, hp: 3
+  keywords: [rush]
+}
+
+card "Pot of Greed Lite" {
+  type: spell, cost: 2
+  on_play: { draw(self, 2) }
+}
+
+card "Dark Hole" {
+  type: spell, cost: 4
+  on_play: { damage_all_minions(3) }
+}
+
+card "Fissure" {
+  type: spell, cost: 2, target: enemy_minion
+  on_play: { destroy(target) }
+}
+
+card "Trap Hole" {
+  type: spell, cost: 2
+  secret_trigger: on_enemy_play_minion
+  secret_effect: { destroy(target) }
+}
+
+card "Mirror Force" {
+  type: spell, cost: 3
+  secret_trigger: on_enemy_attack
+  secret_effect: { damage_all_enemies(3) freeze(target) }
+}
+
+card "Solemn Warning" {
+  type: spell, cost: 2
+  secret_trigger: on_enemy_spell
+  secret_effect: { counter_spell() }
+}

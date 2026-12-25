@@ -1,0 +1,115 @@
+name: "VeriDeck Balance Regression Gate"
+description: "Run VeriDeck v3.7.0 Automated Balance Regression Testing (MAP-Elites + Red-Team PSRO + Non-Mirror CRN Counterfactual Gate + Twin Witness + PR Audit Markdown)"
+branding:
+  icon: "shield"
+  color: "orange"
+
+inputs:
+  base-cmd:
+    description: "Baseline external JSON-Stdio combat server command"
+    required: true
+  patched-cmd:
+    description: "Patched external JSON-Stdio combat server command"
+    required: true
+  label:
+    description: "Human-readable patch label"
+    required: false
+    default: "pr_patch"
+  workers:
+    description: "SubprocessSimPool parallel worker processes"
+    required: false
+    default: "4"
+  seed:
+    description: "Deterministic master CRN seed"
+    required: false
+    default: "37001"
+  pop-size:
+    description: "MAP-Elites population size"
+    required: false
+    default: "18"
+  generations:
+    description: "MAP-Elites generations"
+    required: false
+    default: "5"
+  holdout-pairs:
+    description: "Independent Hold-out pairs"
+    required: false
+    default: "16"
+  out-dir:
+    description: "Directory for gate JSON, PR Markdown, and offline HTML workbench"
+    required: false
+    default: "verideck_artifacts"
+  append-step-summary:
+    description: "Append GitHub-Flavored Markdown audit summary to GITHUB_STEP_SUMMARY"
+    required: false
+    default: "true"
+
+outputs:
+  gate-passed:
+    description: "'true' if balance regression gate passed, 'false' otherwise"
+    value: ${{ steps.run-gate.outputs.gate_passed }}
+  report-json:
+    description: "Path to generated VeriDeck JSON gate report"
+    value: ${{ inputs.out-dir }}/verideck_gate.json
+  pr-markdown:
+    description: "Path to generated GitHub PR Markdown audit summary"
+    value: ${{ inputs.out-dir }}/verideck_pr_audit.md
+  workbench-html:
+    description: "Path to self-contained offline interactive HTML workbench"
+    value: ${{ inputs.out-dir }}/verideck_workbench.html
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install VeriDeck Python dependencies
+      shell: bash
+      run: python -m pip install --quiet -r "${{ github.action_path }}/python/requirements.txt"
+
+    - name: Run VeriDeck External Balance Regression Gate
+      id: run-gate
+      shell: bash
+      env:
+        VD_ACTION_PATH: ${{ github.action_path }}
+        VD_BASE_CMD: ${{ inputs.base-cmd }}
+        VD_PATCHED_CMD: ${{ inputs.patched-cmd }}
+        VD_LABEL: ${{ inputs.label }}
+        VD_WORKERS: ${{ inputs.workers }}
+        VD_SEED: ${{ inputs.seed }}
+        VD_POP_SIZE: ${{ inputs.pop-size }}
+        VD_GENERATIONS: ${{ inputs.generations }}
+        VD_HOLDOUT_PAIRS: ${{ inputs.holdout-pairs }}
+        VD_OUT_DIR: ${{ inputs.out-dir }}
+        VD_APPEND_SUMMARY: ${{ inputs.append-step-summary }}
+      run: |
+        mkdir -p "$VD_OUT_DIR"
+        set +e
+        python "$VD_ACTION_PATH/python/external_sim_bridge.py" \
+          --base-cmd "$VD_BASE_CMD" \
+          --patched-cmd "$VD_PATCHED_CMD" \
+          --label "$VD_LABEL" \
+          --workers "$VD_WORKERS" \
+          --seed "$VD_SEED" \
+          --pop-size "$VD_POP_SIZE" \
+          --generations "$VD_GENERATIONS" \
+          --holdout-pairs "$VD_HOLDOUT_PAIRS" \
+          --out-json "$VD_OUT_DIR/verideck_gate.json" \
+          --out-pr-md "$VD_OUT_DIR/verideck_pr_audit.md" \
+          --out-workbench "$VD_OUT_DIR/verideck_workbench.html"
+        RC=$?
+        set -e
+
+        if [ "$VD_APPEND_SUMMARY" = "true" ] && [ -n "$GITHUB_STEP_SUMMARY" ] && [ -f "$VD_OUT_DIR/verideck_pr_audit.md" ]; then
+          cat "$VD_OUT_DIR/verideck_pr_audit.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+        if [ "$RC" -eq 0 ]; then
+          echo "gate_passed=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        elif [ "$RC" -eq 2 ]; then
+          echo "gate_passed=false" >> "$GITHUB_OUTPUT"
+          echo "::error title=VeriDeck Balance Regression Detected::Patch failed VeriDeck CI Balance Regression Gate (see Step Summary & artifacts)."
+          exit 2
+        else
+          echo "gate_passed=false" >> "$GITHUB_OUTPUT"
+          exit "$RC"
+        fi

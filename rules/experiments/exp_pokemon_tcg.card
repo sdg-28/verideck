@@ -1,0 +1,101 @@
+// VeriDeck 市场对标实验 08：宝可梦集换式卡牌 (Pokemon TCG) 规则原型 (16 张牌)
+// 机制特点：高血量(35 HP)、能量跳费(gain_max_mana)、进化点爆发(evolve_points)、高耐久前排与剧毒/冰冻异常状态
+
+game {
+  hero_hp: 35
+  starting_hand: 5
+  max_hand: 9
+  max_board: 4
+  max_mana: 10
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 1
+  evolve_points: 2
+  second_player_extra_evolve: 1
+  evolve_unlock_turn: 3
+  max_turns: 40
+}
+
+card "Pikachu Spark" {
+  type: minion, cost: 1, atk: 2, hp: 2
+  keywords: [rush]
+}
+
+card "Bulbasaur Vine" {
+  type: minion, cost: 1, atk: 1, hp: 3
+  on_play: { heal(self_hero, 2) }
+}
+
+card "Charmander Ember" {
+  type: minion, cost: 2, atk: 3, hp: 2
+  on_attack: { damage(enemy_hero, 1) }
+}
+
+card "Squirtle Shell" {
+  type: minion, cost: 2, atk: 2, hp: 4
+  keywords: [taunt]
+  on_play: { armor(self, 2) }
+}
+
+card "Snorlax Wall" {
+  type: minion, cost: 4, atk: 3, hp: 8
+  keywords: [taunt]
+}
+
+card "Gengar Venom" {
+  type: minion, cost: 3, atk: 3, hp: 3
+  keywords: [deathtouch]
+}
+
+card "Articuno Frost" {
+  type: minion, cost: 4, atk: 4, hp: 5, target: enemy_minion
+  on_play: { freeze(target) damage(target, 2) }
+}
+
+card "Charizard EX" {
+  type: minion, cost: 6, atk: 7, hp: 7
+  keywords: [trample]
+  on_play: { damage_all_enemies(2) }
+}
+
+card "Blastoise Tank" {
+  type: minion, cost: 5, atk: 4, hp: 7
+  keywords: [taunt, divine_shield]
+  aura_ally_hp: 1
+}
+
+card "Venusaur Bloom" {
+  type: minion, cost: 5, atk: 5, hp: 6
+  keywords: [lifesteal]
+  on_play: { heal(self_hero, 4) }
+}
+
+card "Mewtwo Psychic" {
+  type: minion, cost: 7, atk: 7, hp: 6, target: enemy_any
+  on_play: { damage(target, 4) }
+}
+
+card "Energy Accelerator" {
+  type: spell, cost: 2
+  on_play: { gain_max_mana(self, 1) draw(self, 1) }
+}
+
+card "Professor Research" {
+  type: spell, cost: 3
+  on_play: { draw(self, 2) }
+}
+
+card "Super Potion" {
+  type: spell, cost: 2
+  on_play: { heal(self_hero, 5) armor(self, 2) }
+}
+
+card "Thunderbolt Strike" {
+  type: spell, cost: 3, target: enemy_any
+  on_play: { damage(target, 4) }
+}
+
+card "Switch Counter" {
+  type: spell, cost: 2
+  secret_trigger: on_enemy_attack
+  secret_effect: { freeze(target) armor(self, 3) }
+}

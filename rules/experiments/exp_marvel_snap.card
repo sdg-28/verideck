@@ -1,0 +1,94 @@
+// VeriDeck 市场对标实验 09：漫威终极逆转 (Marvel Snap) 快节奏光环协同规则原型 (16 张牌)
+// 机制特点：6 费上限高速对局、强光环协同(Blue Marvel/Ka-Zar/Iron Man)、低费铺场与 6 费终结技
+
+game {
+  hero_hp: 20
+  starting_hand: 4
+  max_hand: 7
+  max_board: 4
+  max_mana: 6
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 1
+  max_turns: 16
+}
+
+card "Ant-Man" {
+  type: minion, cost: 1, atk: 2, hp: 2
+}
+
+card "Squirrel Girl" {
+  type: minion, cost: 1, atk: 1, hp: 1
+  on_play: { summon(1, 1) summon(1, 1) }
+}
+
+card "Nightcrawler" {
+  type: minion, cost: 1, atk: 2, hp: 1
+  keywords: [charge]
+}
+
+card "Angela Tempo" {
+  type: minion, cost: 2, atk: 3, hp: 2
+}
+
+card "Armor Shield" {
+  type: minion, cost: 2, atk: 2, hp: 3
+  keywords: [taunt, divine_shield]
+}
+
+card "Cosmo Disrupt" {
+  type: spell, cost: 2
+  secret_trigger: on_enemy_spell
+  secret_effect: { counter_spell() }
+}
+
+card "Captain America" {
+  type: minion, cost: 3, atk: 3, hp: 3
+  aura_ally_atk: 1
+}
+
+card "Wolfsbane" {
+  type: minion, cost: 3, atk: 3, hp: 3
+  on_play: { buff_friendly_minions(1, 0) }
+}
+
+card "Shang-Chi" {
+  type: minion, cost: 4, atk: 3, hp: 3, target: enemy_minion
+  on_play: { destroy(target) }
+}
+
+card "Ka-Zar" {
+  type: minion, cost: 4, atk: 4, hp: 4
+  aura_ally_atk: 1
+  aura_ally_hp: 1
+}
+
+card "Blue Marvel" {
+  type: minion, cost: 5, atk: 4, hp: 5
+  aura_ally_atk: 1
+  aura_ally_hp: 1
+}
+
+card "Iron Man Core" {
+  type: minion, cost: 5, atk: 3, hp: 5
+  aura_ally_atk: 2
+}
+
+card "Hulk Smash" {
+  type: minion, cost: 6, atk: 8, hp: 7
+  keywords: [trample]
+}
+
+card "Doctor Doom" {
+  type: minion, cost: 6, atk: 5, hp: 5
+  on_play: { summon(3, 3) summon(3, 3) }
+}
+
+card "Ironheart Surge" {
+  type: spell, cost: 3
+  on_play: { buff_friendly_minions(2, 1) }
+}
+
+card "Killmonger Sweep" {
+  type: spell, cost: 3
+  on_play: { damage_all_enemies(2) draw(self, 1) }
+}

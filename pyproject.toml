@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "verideck"
+version = "3.7.0"
+description = "VeriDeck: Automated Balance Regression Testing & Multi-Objective Auto-Balancing for Competitive Games"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+]
+
+[project.scripts]
+verideck = "verideck_cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "python"}
+py-modules = [
+    "verideck_cli",
+    "verideck_py",
+    "external_sim_bridge",
+    "external_auto_balance",
+    "auto_balance",
+    "analyze_report",
+    "pr_comment",
+    "table_patch_mapper",
+    "workbench",
+    "workbench_generator",
+    "distill_heuristic",
+]

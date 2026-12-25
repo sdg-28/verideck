@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VeriDeck v2.6 Cross-Rules Benchmark Dashboard</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 28px; }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .sub { color: #475569; margin: 0 0 22px; font-size: 14px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
+  .kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; }
+  .kpi .lbl { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi .val { font-size: 26px; font-weight: 700; margin-top: 6px; color: #0f172a; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 24px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; margin-bottom: 20px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e2e8f0; }
+  th { background: #f1f5f9; font-weight: 600; color: #334155; }
+  .muted { color: #64748b; font-size: 12px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .badge.ok { background: #dcfce7; color: #166534; }
+  .badge.warn { background: #fef3c7; color: #92400e; }
+  @media (max-width: 900px) { .kpis, .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>VeriDeck v2.6 Cross-Rules Benchmark &amp; Balance Dashboard</h1>
+  <p class="sub">7 rulesets (6 classic CCG prototypes + Core Duel) &middot; Bench: 60 games @ 40 iters &middot; Audit: 60 games @ 25 iters (2-round Red-Team PSRO)</p>
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Mean Subtree Speedup</div><div class="val">1.10x</div></div>
+    <div class="kpi"><div class="lbl">Mean Subtree Hit Rate</div><div class="val">45.9%</div></div>
+    <div class="kpi"><div class="lbl">Mean A/B Strength WR</div><div class="val">52.1%</div></div>
+    <div class="kpi"><div class="lbl">Mean Skill Gap (MCTS vs Rand)</div><div class="val">97.9%</div></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Subtree Reuse Speedup &amp; Throughput</h2><svg viewBox="0 0 760 260" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Subtree Reuse Speedup">
+<rect x="0" y="0" width="760" height="260" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+<line x1="487.1" y1="28" x2="487.1" y2="224" stroke="#94a3b8" stroke-dasharray="4 4"/>
+<text x="487.1" y="20" text-anchor="middle" font-size="11" fill="#64748b">1.00x</text>
+<text x="165" y="45.7" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Core Duel</text>
+<rect x="175" y="33.5" width="375.8" height="17" rx="4" fill="#0ea5e9"/>
+<text x="558.8" y="45.7" font-size="12" fill="#0f172a" font-weight="600">1.20x (197 g/s)</text>
+<text x="165" y="73.7" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Hearthstone</text>
+<rect x="175" y="61.5" width="344.1" height="17" rx="4" fill="#0ea5e9"/>
+<text x="527.1" y="73.7" font-size="12" fill="#0f172a" font-weight="600">1.10x (146 g/s)</text>
+<text x="165" y="101.7" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Magic: The Gathering</text>
+<rect x="175" y="89.5" width="344.8" height="17" rx="4" fill="#0ea5e9"/>
+<text x="527.8" y="101.7" font-size="12" fill="#0f172a" font-weight="600">1.10x (346 g/s)</text>
+<text x="165" y="129.7" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Shadowverse</text>
+<rect x="175" y="117.5" width="348.1" height="17" rx="4" fill="#0ea5e9"/>
+<text x="531.1" y="129.7" font-size="12" fill="#0f172a" font-weight="600">1.12x (319 g/s)</text>
+<text x="165" y="157.7" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Legends of Runeterra</text>
+<rect x="175" y="145.5" width="313.3" height="17" rx="4" fill="#64748b"/>
+<text x="496.3" y="157.7" font-size="12" fill="#0f172a" font-weight="600">1.00x (241 g/s)</text>
+<text x="165" y="185.7" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Onmyoji Card</text>
+<rect x="175" y="173.5" width="346.1" height="17" rx="4" fill="#0ea5e9"/>
+<text x="529.1" y="185.7" font-size="12" fill="#0f172a" font-weight="600">1.11x (182 g/s)</text>
+<text x="165" y="213.7" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Genshin TCG</text>
+<rect x="175" y="201.5" width="321.5" height="17" rx="4" fill="#64748b"/>
+<text x="504.5" y="213.7" font-size="12" fill="#0f172a" font-weight="600">1.03x (128 g/s)</text>
+</svg></div>
+    <div class="card"><h2>First-Player Win Rate (95% Wilson CI)</h2><svg viewBox="0 0 760 260" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="First-Player Win Rate with 95% Wilson CI">
+<rect x="0" y="0" width="760" height="260" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+<rect x="415.8" y="28" width="53.5" height="196" fill="#ecfdf5"/>
+<line x1="442.5" y1="28" x2="442.5" y2="224" stroke="#10b981" stroke-dasharray="4 4" stroke-width="1.5"/>
+<text x="175.0" y="248" text-anchor="middle" font-size="11" fill="#64748b">0%</text>
+<text x="308.8" y="248" text-anchor="middle" font-size="11" fill="#64748b">25%</text>
+<text x="442.5" y="248" text-anchor="middle" font-size="11" fill="#64748b">50%</text>
+<text x="576.2" y="248" text-anchor="middle" font-size="11" fill="#64748b">75%</text>
+<text x="710.0" y="248" text-anchor="middle" font-size="11" fill="#64748b">100%</text>
+<text x="165" y="46.0" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Core Duel</text>
+<line x1="464.2" y1="42.0" x2="588.4" y2="42.0" stroke="#d97706" stroke-width="2.5"/>
+<circle cx="531.7" cy="42.0" r="5" fill="#d97706"/>
+<text x="596.4" y="46.0" font-size="11" fill="#334155">66.7%</text>
+<text x="165" y="74.0" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Hearthstone</text>
+<line x1="411.0" y1="70.0" x2="541.1" y2="70.0" stroke="#059669" stroke-width="2.5"/>
+<circle cx="478.2" cy="70.0" r="5" fill="#059669"/>
+<text x="549.1" y="74.0" font-size="11" fill="#334155">56.7%</text>
+<text x="165" y="102.0" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Magic: The Gathering</text>
+<line x1="446.2" y1="98.0" x2="572.9" y2="98.0" stroke="#d97706" stroke-width="2.5"/>
+<circle cx="513.8" cy="98.0" r="5" fill="#d97706"/>
+<text x="580.9" y="102.0" font-size="11" fill="#334155">63.3%</text>
+<text x="165" y="130.0" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Shadowverse</text>
+<line x1="281.5" y1="126.0" x2="402.4" y2="126.0" stroke="#d97706" stroke-width="2.5"/>
+<circle cx="335.5" cy="126.0" r="5" fill="#d97706"/>
+<text x="410.4" y="130.0" font-size="11" fill="#334155">30.0%</text>
+<text x="165" y="158.0" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Legends of Runeterra</text>
+<line x1="343.9" y1="154.0" x2="474.0" y2="154.0" stroke="#059669" stroke-width="2.5"/>
+<circle cx="406.8" cy="154.0" r="5" fill="#059669"/>
+<text x="482.0" y="158.0" font-size="11" fill="#334155">43.3%</text>
+<text x="165" y="186.0" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Onmyoji Card</text>
+<line x1="352.0" y1="182.0" x2="482.7" y2="182.0" stroke="#059669" stroke-width="2.5"/>
+<circle cx="415.8" cy="182.0" r="5" fill="#059669"/>
+<text x="490.7" y="186.0" font-size="11" fill="#334155">45.0%</text>
+<text x="165" y="214.0" text-anchor="end" font-size="12" fill="#1e293b" font-weight="600">Genshin TCG</text>
+<line x1="402.3" y1="210.0" x2="533.0" y2="210.0" stroke="#059669" stroke-width="2.5"/>
+<circle cx="469.2" cy="210.0" r="5" fill="#059669"/>
+<text x="541.0" y="214.0" font-size="11" fill="#334155">55.0%</text>
+</svg></div>
+  </div>
+  <div class="card">
+    <h2>1. Hot-Path SmallVector + Same-Turn Subtree Reuse Performance</h2>
+    <table>
+      <thead><tr><th>Ruleset</th><th>OFF (g/s)</th><th>ON (g/s)</th><th>Speedup</th><th>Hit Rate</th><th>Avg Reused Visits</th><th>Strength A/B (ON vs OFF)</th></tr></thead>
+      <tbody><tr><td><strong>Core Duel</strong><br><span class='muted'>Standard Baseline</span></td><td>163.5</td><td>196.9</td><td><strong>1.20x</strong></td><td>63.1%</td><td>9.0</td><td>53.3% <span class='muted'>[44.0%, 62.7%]</span></td></tr><tr><td><strong>Hearthstone</strong><br><span class='muted'>Auras + Secrets + Hero Power</span></td><td>132.1</td><td>145.7</td><td><strong>1.10x</strong></td><td>66.0%</td><td>6.7</td><td>51.7% <span class='muted'>[39.7%, 63.6%]</span></td></tr><tr><td><strong>Magic: The Gathering</strong><br><span class='muted'>Auras + Counterspell + Keywords</span></td><td>313.1</td><td>345.8</td><td><strong>1.10x</strong></td><td>55.2%</td><td>8.7</td><td>51.7% <span class='muted'>[41.7%, 61.6%]</span></td></tr><tr><td><strong>Shadowverse</strong><br><span class='muted'>Evolve Points + Tempo</span></td><td>286.0</td><td>319.0</td><td><strong>1.12x</strong></td><td>59.9%</td><td>9.3</td><td>60.0% <span class='muted'>[49.1%, 70.9%]</span></td></tr><tr><td><strong>Legends of Runeterra</strong><br><span class='muted'>Spell Mana Bank + Keywords</span></td><td>239.7</td><td>240.6</td><td><strong>1.00x</strong></td><td>0.0%</td><td>0.0</td><td>50.0% <span class='muted'>[50.0%, 50.0%]</span></td></tr><tr><td><strong>Onmyoji Card</strong><br><span class='muted'>Faction Constraints + Synergy</span></td><td>164.3</td><td>182.1</td><td><strong>1.11x</strong></td><td>62.2%</td><td>8.8</td><td>50.0% <span class='muted'>[41.9%, 58.1%]</span></td></tr><tr><td><strong>Genshin TCG</strong><br><span class='muted'>Alternating Initiative + Discard</span></td><td>124.3</td><td>128.0</td><td><strong>1.03x</strong></td><td>14.8%</td><td>7.7</td><td>48.3% <span class='muted'>[40.9%, 55.7%]</span></td></tr></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>2. Cross-Rules Balance &amp; Red-Team PSRO Audit Matrix</h2>
+    <table>
+      <thead><tr><th>Ruleset</th><th>First-Player WR (95% CI)</th><th>Skill Gap</th><th>Entropy</th><th>MAP-Elites Cov</th><th>Exploitability (R0 &rarr; Final)</th><th>Status</th><th>Time</th></tr></thead>
+      <tbody><tr><td><strong>Core Duel</strong></td><td>66.7% <span class='muted'>[54.1%, 77.3%]</span></td><td>100.0%</td><td>0.707</td><td>83.3%</td><td>0.0% &rarr; 0.0%</td><td><span class='badge ok'>ROBUST_META</span></td><td>19.87s</td></tr><tr><td><strong>Hearthstone</strong></td><td>56.7% <span class='muted'>[44.1%, 68.4%]</span></td><td>100.0%</td><td>0.558</td><td>100.0%</td><td>3.3% &rarr; 3.3%</td><td><span class='badge ok'>ROBUST_META</span></td><td>27.65s</td></tr><tr><td><strong>Magic: The Gathering</strong></td><td>63.3% <span class='muted'>[50.7%, 74.4%]</span></td><td>98.3%</td><td>0.800</td><td>100.0%</td><td>11.7% &rarr; 11.7%</td><td><span class='badge ok'>ROBUST_META</span></td><td>11.69s</td></tr><tr><td><strong>Shadowverse</strong></td><td>30.0% <span class='muted'>[19.9%, 42.5%]</span></td><td>98.3%</td><td>0.712</td><td>91.7%</td><td>5.0% &rarr; 5.0%</td><td><span class='badge ok'>ROBUST_META</span></td><td>13.41s</td></tr><tr><td><strong>Legends of Runeterra</strong></td><td>43.3% <span class='muted'>[31.6%, 55.9%]</span></td><td>96.7%</td><td>0.803</td><td>91.7%</td><td>0.0% &rarr; 0.0%</td><td><span class='badge ok'>ROBUST_META</span></td><td>17.71s</td></tr><tr><td><strong>Onmyoji Card</strong></td><td>45.0% <span class='muted'>[33.1%, 57.5%]</span></td><td>100.0%</td><td>0.592</td><td>65.0%</td><td>0.0% &rarr; 0.0%</td><td><span class='badge ok'>ROBUST_META</span></td><td>19.73s</td></tr><tr><td><strong>Genshin TCG</strong></td><td>55.0% <span class='muted'>[42.5%, 66.9%]</span></td><td>91.7%</td><td>0.547</td><td>50.0%</td><td>0.0% &rarr; 0.0%</td><td><span class='badge ok'>ROBUST_META</span></td><td>26.36s</td></tr></tbody>
+    </table>
+  </div>
+</div>
+</body>
+</html>

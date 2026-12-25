@@ -1,0 +1,170 @@
+// VeriDeck 第二套跨风格验证规则集：法术连招与铺场协同环境 (20 张牌)
+// 大量使用指向性目标 (target)、条件触发器 (if)、消灭 (destroy) 与回合结束成长 (on_turn_end)
+
+game {
+  hero_hp: 25
+  starting_hand: 4
+  max_hand: 9
+  max_board: 5
+  max_mana: 10
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 1
+  max_turns: 40
+}
+
+card "Mana Wisp" {
+  type: minion, cost: 1, atk: 1, hp: 2
+  on_play: {
+    if (hand_count >= 4) {
+      buff_self(1, 1)
+    }
+  }
+}
+
+card "Spark Dart" {
+  type: spell, cost: 1, target: enemy_any
+  on_play: { damage(target, 2) }
+}
+
+card "Squire Recruit" {
+  type: minion, cost: 1, atk: 1, hp: 1
+  on_play: { summon(1, 1) }
+}
+
+card "Battle Blessing" {
+  type: spell, cost: 1, target: friendly_minion
+  on_play: { buff(target, 1, 2) }
+}
+
+card "Runic Scholar" {
+  type: minion, cost: 2, atk: 2, hp: 2
+  on_turn_end: {
+    if (self_board >= 2) {
+      buff_self(1, 1)
+    }
+  }
+}
+
+card "Desperate Strike" {
+  type: spell, cost: 2, target: enemy_any
+  on_play: {
+    damage(target, 2)
+    if (self_hp <= 12) {
+      damage(target, 3)
+      heal(self_hero, 3)
+    }
+  }
+}
+
+card "Swarm Banner" {
+  type: minion, cost: 2, atk: 1, hp: 3
+  keywords: [taunt]
+  on_play: {
+    if (self_board >= 2) {
+      draw(self, 1)
+    }
+  }
+}
+
+card "Siphon Blade" {
+  type: minion, cost: 2, atk: 2, hp: 2
+  keywords: [lifesteal]
+}
+
+// [隐藏协同超模探针卡：3 费 3/3，只要己方有场面就回 2 费 + 抽 1 牌 + 打 3 血]
+card "Storm Conduit" {
+  type: minion, cost: 3, atk: 3, hp: 3
+  on_play: {
+    gain_mana(self, 2)
+    draw(self, 1)
+    if (self_board >= 2) {
+      damage(enemy_hero, 3)
+    }
+  }
+}
+
+card "Cracked Wand" {
+  // [废牌探针：3 费仅对敌方英雄打 1 血]
+  type: spell, cost: 3
+  on_play: { damage(enemy_hero, 1) }
+}
+
+card "Execution Order" {
+  type: spell, cost: 3, target: enemy_minion
+  on_play: { destroy(target) }
+}
+
+card "Rally Horn" {
+  type: spell, cost: 3
+  on_play: {
+    summon(1, 1)
+    buff_friendly_minions(1, 1)
+  }
+}
+
+card "Crowd Breaker" {
+  type: spell, cost: 3
+  on_play: {
+    damage_all_enemies(1)
+    if (enemy_board >= 2) {
+      damage_all_enemies(2)
+    }
+  }
+}
+
+card "Aegis Knight" {
+  type: minion, cost: 4, atk: 3, hp: 4
+  keywords: [taunt]
+  on_play: {
+    if (self_hp <= 15) {
+      heal(self_hero, 4)
+    }
+  }
+}
+
+card "Arcane Surge" {
+  type: spell, cost: 4, target: friendly_minion
+  on_play: {
+    buff(target, 3, 3)
+    draw(self, 1)
+  }
+}
+
+card "Shadow Assassin" {
+  type: minion, cost: 4, atk: 4, hp: 2
+  keywords: [rush]
+  on_play: {
+    if (enemy_hp <= 12) {
+      damage(enemy_hero, 3)
+    }
+  }
+}
+
+card "Clockwork Golem" {
+  type: minion, cost: 4, atk: 3, hp: 4
+  on_turn_end: { summon(1, 1) }
+}
+
+card "Meteor Shower" {
+  type: spell, cost: 5, target: enemy_any
+  on_play: {
+    damage(target, 4)
+    damage_all_enemies(2)
+  }
+}
+
+card "Crimson Regent" {
+  type: minion, cost: 5, atk: 4, hp: 4
+  keywords: [lifesteal]
+  on_play: {
+    if (hand_count >= 3) {
+      buff_self(1, 2)
+    }
+  }
+}
+
+card "Astral Colossus" {
+  type: minion, cost: 6, atk: 5, hp: 6
+  keywords: [taunt]
+  on_death: { draw(self, 2) }
+}

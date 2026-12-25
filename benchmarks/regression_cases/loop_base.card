@@ -1,0 +1,32 @@
+// VeriDeck v3.1.0 Regression Benchmark Base: Trigger-Loop Safety Case
+// Baseline has "Echo Phoenix" priced at 10 mana (unreachable in early curve).
+// Planted regression patch reduces its cost to 1, immediately exposing the infinite OnDeath summon_self loop.
+
+game {
+  hero_hp: 20
+  starting_hand: 3
+  max_hand: 8
+  max_board: 5
+  max_mana: 8
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 1
+  max_turns: 30
+  max_trigger_depth: 16
+}
+
+card "Guard Recruit" { type: minion, cost: 1, atk: 1, hp: 2, keywords: [taunt] }
+card "Swift Blade"   { type: minion, cost: 1, atk: 2, hp: 1, keywords: [rush] }
+card "Spark Bolt"    { type: spell,  cost: 1, target: enemy_any, on_play: { damage(target, 2) } }
+card "Iron Knight"   { type: minion, cost: 2, atk: 2, hp: 3 }
+card "Field Medic"   { type: minion, cost: 2, atk: 2, hp: 2, keywords: [lifesteal] }
+card "Shield Wall"   { type: minion, cost: 3, atk: 2, hp: 4, keywords: [taunt] }
+card "Flame Wave"    { type: spell,  cost: 3, on_play: { damage_all_enemies(2) } }
+card "Battle Squire" { type: minion, cost: 3, atk: 3, hp: 3 }
+card "Heavy Golem"   { type: minion, cost: 4, atk: 4, hp: 5 }
+card "Arcane Tome"   { type: spell,  cost: 3, on_play: { draw(self, 2) } }
+card "Echo Phoenix"  {
+  type: minion, cost: 10, atk: 2, hp: 1
+  on_play: { damage_all_minions(2) }
+  on_death: { damage_all_minions(2) summon_self() }
+}
+card "Vanguard Lord" { type: minion, cost: 5, atk: 5, hp: 5, keywords: [rush] }

@@ -1,0 +1,121 @@
+// VeriDeck 市场对标实验 04：符文之地传说 (Legends of Runeterra) v1.3 完整核心规则原型 (18 张牌)
+// v1.3 机制还原：交替行动(turn_mode: alternating)、3 点法术法力储存(max_spell_mana: 3)、双地区构筑(max_factions: 2)、攻击触发(on_attack)、屏障与碾压
+
+game {
+  hero_hp: 20
+  starting_hand: 4
+  max_hand: 9
+  max_board: 5
+  max_mana: 10
+  second_player_extra_draw: 0
+  second_player_bonus_mana: 0
+  max_turns: 40
+  turn_mode: alternating
+  max_spell_mana: 3
+  max_factions: 2
+}
+
+// === 通用/中立战斗诡计 (neutral, 4 张) ===
+card "Elixir of Iron" {
+  type: spell, cost: 1, target: friendly_minion
+  on_play: { buff(target, 0, 2) }
+}
+
+card "Sharpsight" {
+  type: spell, cost: 2, target: friendly_minion
+  on_play: { buff(target, 2, 2) }
+}
+
+card "Twin Disciplines" {
+  type: spell, cost: 3, target: friendly_minion
+  on_play: { buff(target, 3, 2) }
+}
+
+card "The Ruination" {
+  type: spell, cost: 8
+  on_play: { damage_all_minions(10) }
+}
+
+// === 德玛西亚 (demacia, 5 张) ===
+card "Cithria Cloudfield" {
+  type: minion, faction: "demacia", cost: 1, atk: 2, hp: 2
+}
+
+card "Vanguard Defender" {
+  type: minion, faction: "demacia", cost: 2, atk: 2, hp: 3
+  keywords: [taunt, divine_shield]
+}
+
+card "Bannerman" {
+  type: minion, faction: "demacia", cost: 4, atk: 3, hp: 3
+  on_play: { buff_other_friendly_minions(1, 1) }
+}
+
+card "Garen Champion" {
+  type: minion, faction: "demacia", cost: 5, atk: 5, hp: 5
+  keywords: [trample]
+  on_turn_end: { buff_self(1, 1) }
+}
+
+card "Cithria Bold" {
+  type: minion, faction: "demacia", cost: 6, atk: 6, hp: 6
+  on_play: { buff_other_friendly_minions(1, 1) }
+}
+
+// === 皮尔特沃夫与祖安 / 艾欧尼亚 (pnz_ionia, 5 张) ===
+card "Blade Edge" {
+  type: spell, faction: "pnz_ionia", cost: 1, target: enemy_any
+  on_play: { damage(target, 1) }
+}
+
+card "Mystic Shot" {
+  type: spell, faction: "pnz_ionia", cost: 2, target: enemy_any
+  on_play: { damage(target, 2) }
+}
+
+card "Zed Shadow" {
+  type: minion, faction: "pnz_ionia", cost: 3, atk: 3, hp: 2
+  keywords: [rush]
+  on_attack: { summon(3, 1) }
+}
+
+card "Get Excited" {
+  type: spell, faction: "pnz_ionia", cost: 3, target: enemy_any
+  on_play: {
+    discard(self, 1)
+    damage(target, 3)
+  }
+}
+
+card "Jinx Champion" {
+  type: minion, faction: "pnz_ionia", cost: 4, atk: 4, hp: 3
+  keywords: [rush]
+  on_turn_end: {
+    if (hand_count <= 2) {
+      damage(enemy_hero, 3)
+      draw(self, 1)
+    }
+  }
+}
+
+// === 诺克萨斯与弗雷尔卓德 (noxus_freljord, 4 张) ===
+card "House Spider" {
+  type: minion, faction: "noxus_freljord", cost: 2, atk: 2, hp: 2
+  on_play: { summon(1, 1) }
+}
+
+card "Braum Guard" {
+  type: minion, faction: "noxus_freljord", cost: 3, atk: 1, hp: 5
+  keywords: [taunt]
+  on_turn_end: { summon(2, 2) }
+}
+
+card "Decimate" {
+  type: spell, faction: "noxus_freljord", cost: 5
+  on_play: { damage(enemy_hero, 4) }
+}
+
+card "Vengeance LoR" {
+  type: spell, faction: "noxus_freljord", cost: 6, target: enemy_minion
+  on_play: { destroy(target) }
+}

@@ -1,0 +1,123 @@
+// VeriDeck 核心双人构筑卡牌测试规则集 v1.1 (20 张机制牌，含指向性法术与条件异能)
+
+game {
+  hero_hp: 20
+  starting_hand: 3
+  max_hand: 8
+  max_board: 5
+  max_mana: 10
+  second_player_extra_draw: 1
+  second_player_bonus_mana: 1
+  max_turns: 40
+}
+
+// === 1 费曲线 ===
+card "Iron Squire" {
+  type: minion, cost: 1, atk: 1, hp: 2
+  keywords: [taunt]
+}
+
+card "Flame Imp" {
+  type: minion, cost: 1, atk: 3, hp: 2
+  on_play: { damage(self_hero, 3) }
+}
+
+card "Arcane Spark" {
+  type: spell, cost: 1, target: enemy_minion
+  on_play: { damage(target, 2) }
+}
+
+card "Quick Scout" {
+  type: minion, cost: 1, atk: 2, hp: 1
+  keywords: [rush]
+}
+
+// === 2 费曲线 ===
+card "Shield Bearer" {
+  type: minion, cost: 2, atk: 2, hp: 3
+  keywords: [taunt]
+}
+
+card "Loot Hoarder" {
+  type: minion, cost: 2, atk: 2, hp: 1
+  on_death: { draw(self, 1) }
+}
+
+card "Frost Bolt" {
+  type: spell, cost: 2, target: enemy_any
+  on_play: { damage(target, 3) }
+}
+
+card "Blood Bat" {
+  type: minion, cost: 2, atk: 2, hp: 2
+  keywords: [lifesteal]
+}
+
+card "Broken Chrono Mage" {
+  type: minion, cost: 2, atk: 2, hp: 3
+  on_play: {
+    draw(self, 1)
+    gain_mana(self, 1)
+  }
+}
+
+// === 3 费曲线 ===
+card "Wolf Rider" {
+  type: minion, cost: 3, atk: 3, hp: 1
+  keywords: [charge]
+}
+
+card "Battle Captain" {
+  type: minion, cost: 3, atk: 2, hp: 3
+  on_play: { buff_other_friendly_minions(1, 1) }
+}
+
+card "Arcane Intellect" {
+  type: spell, cost: 3
+  on_play: { draw(self, 2) }
+}
+
+card "Cinder Storm" {
+  type: spell, cost: 3
+  on_play: { damage_all_enemies(2) }
+}
+
+card "Useless Pebble" {
+  type: minion, cost: 3, atk: 1, hp: 2
+}
+
+// === 4 费曲线 ===
+card "Senjin Guardian" {
+  type: minion, cost: 4, atk: 3, hp: 5
+  keywords: [taunt]
+}
+
+card "Fireball" {
+  type: spell, cost: 4, target: enemy_any
+  on_play: { damage(target, 5) }
+}
+
+card "Necro Summoner" {
+  type: minion, cost: 4, atk: 3, hp: 3
+  on_play: { summon(2, 2) }
+}
+
+card "Holy Light" {
+  type: spell, cost: 4
+  on_play: {
+    heal(self_hero, 6)
+    draw(self, 1)
+  }
+}
+
+// === 5~6 费高费终结 ===
+card "Vampire Lord" {
+  type: minion, cost: 5, atk: 4, hp: 5
+  keywords: [lifesteal, rush]
+}
+
+card "Titan Crusher" {
+  type: minion, cost: 6, atk: 6, hp: 6
+  keywords: [taunt]
+  on_death: { damage_all_minions(2) }
+}
