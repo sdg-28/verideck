@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.7.1 Universal External-Engine Multi-Objective Auto-Balancer
-(Baseline-Cached Cross-Version Repair + Separable Adaptive ES + Pareto Frontier).
+VeriDeck v3.8.0 Universal External-Engine Multi-Objective Auto-Balancer
+(Baseline-Cached Cross-Version Repair + Preservation-Driven RBF Surrogate ES + Rollback Guard + Pareto Frontier).
 
 Automatically tunes continuous (`float`) and discrete (`int`) numeric parameters of ANY
 external JSON-Stdio battle simulator (C++/Unreal/Unity/Rust/Go/Python) without rewriting
@@ -62,7 +62,7 @@ if str(PY_DIR) not in sys.path:
 import external_sim_bridge as esb  # noqa: E402
 import pr_comment as prc  # noqa: E402
 
-EXT_BALANCER_VERSION = "3.7.1"
+EXT_BALANCER_VERSION = "3.8.0"
 
 
 class RbfSurrogate:
@@ -165,16 +165,39 @@ def render_cmd_tokens(cmd_template: str, params: Dict[str, float], specs: Sequen
 
 
 @dataclass(frozen=True)
+class DesignerPolicy:
+    """Mechanism-level designer policy declaring forbidden parameters and protected invariants."""
+    forbidden_changes: Tuple[str, ...] = ()
+    protected_mechanics: Tuple[str, ...] = ()
+
+    @classmethod
+    def from_dict(cls, raw: Optional[Dict[str, Any]]) -> "DesignerPolicy":
+        if not isinstance(raw, dict):
+            return cls()
+        forb = tuple(str(x) for x in (raw.get("forbidden_changes") or []))
+        prot = tuple(str(x) for x in (raw.get("protected_mechanics") or []))
+        return cls(forbidden_changes=forb, protected_mechanics=prot)
+
+
+@dataclass(frozen=True)
 class DesignerTarget:
     target_p0_wr: float = 0.50
     target_entropy: float = 0.70
     target_avg_turns: float = 0.0  # 0 disables tempo target
     max_param_delta_frac: float = 0.0  # 0 disables per-parameter relative displacement cap
     max_turn_delta: float = 0.0  # 0 disables max |patched_avg_turns - ref_avg_turns| cap
+    min_preservation_score: float = 0.0  # 0 disables hard minimum mechanic_preservation_score floor
+    preservation_weight: float = 0.25  # Active preservation penalty weight in optimization objective
 
 
-def effective_param_bounds(sp: ParamSpec, max_param_delta_frac: float = 0.0) -> Tuple[float, float]:
-    """Return [eff_lo, eff_hi] respecting both physical [lo, hi] and optional designer delta budget."""
+def effective_param_bounds(
+    sp: ParamSpec,
+    max_param_delta_frac: float = 0.0,
+    policy: DesignerPolicy = DesignerPolicy(),
+) -> Tuple[float, float]:
+    """Return [eff_lo, eff_hi] respecting physical [lo, hi], designer delta budget, and forbidden_changes."""
+    if sp.name in policy.forbidden_changes:
+        return sp.base, sp.base
     if max_param_delta_frac <= 0.0:
         return sp.lo, sp.hi
     span = sp.hi - sp.lo
@@ -190,14 +213,71 @@ def clamp_params_to_budget(
     params: Dict[str, float],
     specs: Sequence[ParamSpec],
     max_param_delta_frac: float = 0.0,
+    policy: DesignerPolicy = DesignerPolicy(),
 ) -> Dict[str, float]:
     out: Dict[str, float] = {}
     for sp in specs:
-        eff_lo, eff_hi = effective_param_bounds(sp, max_param_delta_frac)
+        eff_lo, eff_hi = effective_param_bounds(sp, max_param_delta_frac, policy)
         raw = float(params[sp.name])
         bounded = min(eff_hi, max(eff_lo, raw))
         out[sp.name] = sp.clamp_and_cast(bounded)
     return out
+
+
+def evaluate_patch_rollback_guard(
+    params: Dict[str, float],
+    specs: Sequence[ParamSpec],
+    patched_snap: Dict[str, Any],
+    ref_snap: Optional[Dict[str, Any]],
+    preservation: Dict[str, Any],
+    target: DesignerTarget = DesignerTarget(),
+    policy: DesignerPolicy = DesignerPolicy(),
+) -> Dict[str, Any]:
+    """Automated patch rollback check: rejects patches that break core mechanics, identity, or policy."""
+    reasons: List[str] = []
+    # 1. Forbidden parameter guard
+    for sp in specs:
+        if sp.name in policy.forbidden_changes:
+            if abs(float(params[sp.name]) - sp.base) > (1e-9 if sp.ptype == "int" else 1e-4):
+                reasons.append(f"Forbidden parameter modified: {sp.name} ({sp.base} -> {params[sp.name]})")
+    # 2. Infinite loop & new uncountered threat guard
+    if int(patched_snap.get("infinite_loops", 0)) > 0:
+        reasons.append(f"New infinite loop introduced ({patched_snap['infinite_loops']})")
+    base_rt = str((ref_snap or {}).get("red_team_status", "ROBUST_META"))
+    pat_rt = str(patched_snap.get("red_team_status", "ROBUST_META"))
+    if pat_rt == "UNCOUNTERED_THREAT" and (base_rt != "UNCOUNTERED_THREAT" or "no_new_threat" in policy.protected_mechanics):
+        reasons.append("Patch introduced UNCOUNTERED_THREAT")
+    # 3. Minimum preservation floor
+    mps = float(preservation.get("mechanic_preservation_score", 1.0))
+    if target.min_preservation_score > 0.0 and mps < target.min_preservation_score - 1e-6:
+        reasons.append(
+            f"Mechanic preservation score {mps:.3f} below floor {target.min_preservation_score:.3f}"
+        )
+    # 4. Protected mechanism invariants
+    gld = float(preservation.get("game_length_delta", 0.0))
+    sed = float(preservation.get("strategy_entropy_delta", 0.0))
+    if "game_length_identity" in policy.protected_mechanics:
+        limit_t = target.max_turn_delta if target.max_turn_delta > 0.0 else 1.5
+        if abs(gld) > limit_t + 1e-6:
+            reasons.append(f"Protected mechanic 'game_length_identity' violated (ΔTurns={gld:+.2f}, limit=±{limit_t:.2f})")
+    if "strategy_diversity" in policy.protected_mechanics:
+        if float(patched_snap.get("norm_entropy", 1.0)) < 0.45 or sed < -0.20:
+            reasons.append(
+                f"Protected mechanic 'strategy_diversity' violated (entropy={float(patched_snap.get('norm_entropy', 0.0)):.3f}, Δ={sed:+.3f})"
+            )
+    if "second_player_compensation" in policy.protected_mechanics:
+        if float(patched_snap.get("first_player_wr", 0.5)) > 0.58:
+            reasons.append(
+                f"Protected mechanic 'second_player_compensation' violated (P0 WR={float(patched_snap.get('first_player_wr', 0.5))*100:.1f}%)"
+            )
+    if "no_otk_regression" in policy.protected_mechanics:
+        base_otk = float((ref_snap or {}).get("fast_otk_rate", 0.0))
+        pat_otk = float(patched_snap.get("fast_otk_rate", 0.0))
+        if pat_otk > base_otk + 0.05:
+            reasons.append(f"Protected mechanic 'no_otk_regression' violated (OTK {base_otk*100:.1f}% -> {pat_otk*100:.1f}%)")
+    if target.max_turn_delta > 0.0 and abs(gld) > target.max_turn_delta + 1e-6:
+        reasons.append(f"Game length drift ΔTurns={gld:+.2f} exceeds max_turn_delta=±{target.max_turn_delta:.2f}")
+    return {"passed": len(reasons) == 0, "rollback_reasons": reasons}
 
 
 def compute_preservation_audit(
@@ -335,14 +415,30 @@ def _is_snapshot_healthy(
 
 
 def extract_pareto_front(items: Sequence[Dict[str, Any]], loss_key: str) -> List[Dict[str, Any]]:
-    ordered = sorted(items, key=lambda x: (float(x["edit_cost"]), float(x[loss_key])))
+    """Extract non-dominated (Edit Cost × Balance Loss × Mechanic Preservation) Pareto frontier."""
     front: List[Dict[str, Any]] = []
-    best_loss = float("inf")
-    for item in ordered:
-        lv = float(item[loss_key])
-        if lv < best_loss - 1e-9:
-            front.append(item)
-            best_loss = lv
+    for a in items:
+        ac = float(a["edit_cost"])
+        al = float(a[loss_key])
+        ap = float(a.get("mechanic_preservation_score", 1.0))
+        dominated = False
+        for b in items:
+            if b is a:
+                continue
+            bc = float(b["edit_cost"])
+            bl = float(b[loss_key])
+            bp = float(b.get("mechanic_preservation_score", 1.0))
+            if (
+                bc <= ac + 1e-9
+                and bl <= al + 1e-9
+                and bp >= ap - 1e-9
+                and (bc < ac - 1e-9 or bl < al - 1e-9 or bp > ap + 1e-9)
+            ):
+                dominated = True
+                break
+        if not dominated:
+            front.append(a)
+    front.sort(key=lambda x: (float(x["edit_cost"]), float(x[loss_key]), -float(x.get("mechanic_preservation_score", 1.0))))
     return front
 
 
@@ -360,6 +456,8 @@ def _evaluate_candidate(
     rpc_timeout: float,
     ref_sim: Optional[esb.SubprocessSimPool] = None,
     cached_ref_snap: Optional[Dict[str, Any]] = None,
+    policy: DesignerPolicy = DesignerPolicy(),
+    max_edit_cost: float = 0.0,
 ) -> Dict[str, Any]:
     cmd = render_cmd_tokens(cmd_template, params, specs)
     label = _format_params_label(params, specs)
@@ -373,27 +471,34 @@ def _evaluate_candidate(
             gate_passed: Optional[bool] = bool(rep["gate_passed"])
         else:
             snap = esb.evaluate_external_snapshot(sim, cfg, cfg.seed)
-            for k in ("_meta_builds", "_meta_weights", "_archive_builds", "_last_champ", "_crn_pair_p0"):
+            for k in ("_meta_builds", "_meta_weights", "_archive_builds", "_last_champ", "_crn_pair_p0", "_crn_probe_meta"):
                 snap.pop(k, None)
             rep = None
             cv = None
             gate_passed = None
-    loss = compute_target_loss(snap, target, cross_version=cv, gate_passed=gate_passed)
-    if target.max_turn_delta > 0.0 and cached_ref_snap is not None:
-        turn_excess = max(0.0, abs(float(snap.get("avg_turns", 0.0)) - float(cached_ref_snap.get("avg_turns", 0.0))) - target.max_turn_delta)
-        if turn_excess > 0.0:
-            loss = round(loss + 0.35 * turn_excess, 6)
-    healthy = _is_snapshot_healthy(snap, target, gate_passed=gate_passed, ref_snap=cached_ref_snap)
+    bal_loss = compute_target_loss(snap, target, cross_version=cv, gate_passed=gate_passed)
+    pres = compute_preservation_audit(params, specs, snap, cached_ref_snap, target, max_edit_cost=max_edit_cost)
+    rb = evaluate_patch_rollback_guard(params, specs, snap, cached_ref_snap, pres, target=target, policy=policy)
+    # Preservation-aware composite search loss: penalizes large identity drift & rollback violations directly
+    pres_pen = max(0.0, float(target.preservation_weight)) * (1.0 - float(pres["mechanic_preservation_score"]))
+    rb_pen = 0.0 if rb["passed"] else 0.75 * len(rb["rollback_reasons"])
+    loss = round(bal_loss + pres_pen + rb_pen, 6)
+    healthy = _is_snapshot_healthy(snap, target, gate_passed=gate_passed, ref_snap=cached_ref_snap) and rb["passed"]
     return {
         "params": dict(params),
         "label": label,
         "edit_cost": compute_param_edit_cost(params, specs),
+        "train_balance_loss": bal_loss,
         "train_loss": loss,
         "train_healthy": healthy,
         "train_gate_passed": gate_passed,
         "train_snap": snap,
         "train_cv": cv,
         "train_report": rep,
+        "mechanic_preservation_score": pres["mechanic_preservation_score"],
+        "game_length_delta": pres["game_length_delta"],
+        "strategy_entropy_delta": pres["strategy_entropy_delta"],
+        "rollback_guard": rb,
     }
 
 
@@ -403,6 +508,7 @@ def run_external_auto_balance(
     *,
     reference_cmd: Optional[List[str]] = None,
     target: DesignerTarget = DesignerTarget(),
+    policy: DesignerPolicy = DesignerPolicy(),
     workers: int = 4,
     es_generations: int = 3,
     es_lambda: int = 6,
@@ -443,6 +549,7 @@ def run_external_auto_balance(
         stage2a_val_pairs=4,
         holdout_pairs=max(8, holdout_pairs),
         crn_seat_pairs=40,
+        cv_scout_builds=16,
         seed=train_seed,
     )
     ho_cfg = esb.BridgeConfig(
@@ -457,6 +564,7 @@ def run_external_auto_balance(
         stage2a_val_pairs=6,
         holdout_pairs=max(12, holdout_pairs),
         crn_seat_pairs=40,
+        cv_scout_builds=32,
         seed=holdout_seed,
     )
     final_cfg = esb.BridgeConfig(**{**ho_cfg.__dict__, "seed": final_seed})
@@ -471,7 +579,7 @@ def run_external_auto_balance(
 
         base_eval = _evaluate_candidate(
             cmd_template, base_params, specs, train_cfg, target, workers, rpc_timeout,
-            ref_sim=ref_train_pool, cached_ref_snap=cached_ref_train,
+            ref_sim=ref_train_pool, cached_ref_snap=cached_ref_train, policy=policy, max_edit_cost=max_edit_cost,
         )
         if verbose:
             cv_txt = ""
@@ -489,7 +597,7 @@ def run_external_auto_balance(
         evaluated: List[Dict[str, Any]] = [base_eval]
         seen_keys = {tuple(base_params[sp.name] for sp in specs)}
 
-        eff_bounds = [effective_param_bounds(sp, target.max_param_delta_frac) for sp in specs]
+        eff_bounds = [effective_param_bounds(sp, target.max_param_delta_frac, policy) for sp in specs]
         mean_u = np.array(
             [
                 (sp.base - eff_bounds[i][0]) / max(1e-9, eff_bounds[i][1] - eff_bounds[i][0])
@@ -591,14 +699,14 @@ def run_external_auto_balance(
                 proposals.append(cand)
 
             for raw_cand in proposals:
-                cand = clamp_params_to_budget(raw_cand, specs, target.max_param_delta_frac)
+                cand = clamp_params_to_budget(raw_cand, specs, target.max_param_delta_frac, policy)
                 key = tuple(cand[sp.name] for sp in specs)
                 if key in seen_keys:
                     continue
                 seen_keys.add(key)
                 ev = _evaluate_candidate(
                     cmd_template, cand, specs, train_cfg, target, workers, rpc_timeout,
-                    ref_sim=ref_train_pool, cached_ref_snap=cached_ref_train,
+                    ref_sim=ref_train_pool, cached_ref_snap=cached_ref_train, policy=policy, max_edit_cost=max_edit_cost,
                 )
                 evaluated.append(ev)
                 if verbose:
@@ -715,11 +823,25 @@ def run_external_auto_balance(
                 gate_passed=rep["gate_passed"] if reference_cmd else None,
             )
             ho_delta = round(ho_pat_loss - ho_initial_loss, 6)
-            ho_healthy = _is_snapshot_healthy(
-                rep["patched"], target,
-                gate_passed=rep["gate_passed"] if reference_cmd else None,
-                ref_snap=rep.get("baseline"),
-            ) and (ho_delta <= -min_improvement)
+            ho_pres = compute_preservation_audit(
+                cand["params"], specs, rep["patched"], rep.get("baseline"), target, max_edit_cost=max_edit_cost
+            )
+            ho_rb = evaluate_patch_rollback_guard(
+                cand["params"], specs, rep["patched"], rep.get("baseline"), ho_pres, target=target, policy=policy
+            )
+            ho_pres_obj = round(
+                ho_pat_loss + max(0.0, float(target.preservation_weight)) * (1.0 - float(ho_pres["mechanic_preservation_score"])),
+                6,
+            )
+            ho_healthy = (
+                _is_snapshot_healthy(
+                    rep["patched"], target,
+                    gate_passed=rep["gate_passed"] if reference_cmd else None,
+                    ref_snap=rep.get("baseline"),
+                )
+                and ho_rb["passed"]
+                and (ho_delta <= -min_improvement)
+            )
             entry = {
                 "label": cand["label"],
                 "params": cand["params"],
@@ -727,7 +849,12 @@ def run_external_auto_balance(
                 "holdout_base_loss": round(ho_initial_loss, 4),
                 "holdout_patched_loss": round(ho_pat_loss, 4),
                 "holdout_loss_delta": round(ho_delta, 4),
+                "holdout_objective": round(ho_pres_obj, 4),
                 "holdout_exploitability": round(float(rep["patched"]["exploitability"]), 4),
+                "mechanic_preservation_score": ho_pres["mechanic_preservation_score"],
+                "game_length_delta": ho_pres["game_length_delta"],
+                "strategy_entropy_delta": ho_pres["strategy_entropy_delta"],
+                "rollback_guard": ho_rb,
                 "holdout_gate_passed": bool(rep["gate_passed"]),
                 "holdout_healthy": bool(ho_healthy),
                 "holdout_report": rep,
@@ -736,12 +863,13 @@ def run_external_auto_balance(
                 print(
                     f"  [Hold-out #{idx+1}] {cand['label']:40s} | Cost={cand['edit_cost']:4.2f} | "
                     f"Loss {ho_initial_loss:.4f} -> {ho_pat_loss:.4f} ({ho_delta:+.4f}) | "
+                    f"Pres={ho_pres['mechanic_preservation_score']:.3f} | "
                     f"P0={rep['patched']['first_player_wr']*100:.1f}% | Gate={'PASS' if rep['gate_passed'] else 'FAIL'} | "
                     f"Accept={'YES' if ho_healthy else 'NO'}"
                 )
             if ho_healthy and _within_cost(cand):
                 verified_entries.append(entry)
-                if best_champ is None or ho_pat_loss < best_champ["holdout_patched_loss"]:
+                if best_champ is None or ho_pres_obj < best_champ["holdout_objective"]:
                     best_champ = entry
 
     ho_pareto = extract_pareto_front(verified_entries, "holdout_patched_loss")
@@ -754,6 +882,9 @@ def run_external_auto_balance(
             "holdout_patched_loss": e["holdout_patched_loss"],
             "holdout_loss_delta": e["holdout_loss_delta"],
             "holdout_exploitability": e["holdout_exploitability"],
+            "mechanic_preservation_score": e["mechanic_preservation_score"],
+            "game_length_delta": e["game_length_delta"],
+            "strategy_entropy_delta": e["strategy_entropy_delta"],
         }
         for e in ho_pareto
     ]
@@ -808,11 +939,25 @@ def run_external_auto_balance(
         target,
         max_edit_cost=max_edit_cost,
     )
-    final_ok = _is_snapshot_healthy(
-        final_rep["patched"], target,
-        gate_passed=final_rep["gate_passed"] if reference_cmd else None,
-        ref_snap=final_rep.get("baseline"),
-    ) and (final_delta < 0.0) and bool(preservation["designer_constraints"]["all_constraints_satisfied"])
+    rollback_guard = evaluate_patch_rollback_guard(
+        best_champ["params"],
+        specs,
+        final_rep["patched"],
+        final_rep.get("baseline"),
+        preservation,
+        target=target,
+        policy=policy,
+    )
+    final_ok = (
+        _is_snapshot_healthy(
+            final_rep["patched"], target,
+            gate_passed=final_rep["gate_passed"] if reference_cmd else None,
+            ref_snap=final_rep.get("baseline"),
+        )
+        and (final_delta < 0.0)
+        and bool(preservation["designer_constraints"]["all_constraints_satisfied"])
+        and bool(rollback_guard["passed"])
+    )
     if verbose:
         print(
             f"  [Final Confirm] Loss {final_initial_loss:.4f} -> {final_pat_loss:.4f} ({final_delta:+.4f}) | "
@@ -843,6 +988,11 @@ def run_external_auto_balance(
         "game_length_delta": preservation["game_length_delta"],
         "strategy_entropy_delta": preservation["strategy_entropy_delta"],
         "designer_constraints": preservation["designer_constraints"],
+        "designer_policy": {
+            "forbidden_changes": list(policy.forbidden_changes),
+            "protected_mechanics": list(policy.protected_mechanics),
+        },
+        "rollback_guard": rollback_guard,
         "pareto_frontier": pareto_summary,
         "final_gate_report": final_rep,
     }
@@ -904,10 +1054,27 @@ def _run_self_test(workers: int) -> int:
     ):
         assert req_key in res, f"Missing designer preservation audit key: {req_key}"
     assert 0.0 <= float(res["mechanic_preservation_score"]) <= 1.0
-    # Verify hard designer parameter-delta budget clamping works deterministically
-    clamped = clamp_params_to_budget({"sniper_chrono_mult": 1.0, "p0_speed_bonus": -0.2}, specs, max_param_delta_frac=0.30)
+    assert res["rollback_guard"]["passed"] is True
+    for pt in res["pareto_frontier"]:
+        assert "mechanic_preservation_score" in pt, f"Pareto point missing preservation audit: {pt}"
+    # Verify hard designer parameter-delta budget clamping, forbidden_changes lock & rollback rejection
+    pol = DesignerPolicy(
+        forbidden_changes=("p0_speed_bonus",),
+        protected_mechanics=("game_length_identity", "no_otk_regression", "strategy_diversity"),
+    )
+    clamped = clamp_params_to_budget({"sniper_chrono_mult": 1.0, "p0_speed_bonus": -0.2}, specs, max_param_delta_frac=0.30, policy=pol)
     assert clamped["sniper_chrono_mult"] >= 2.35 - 0.30 * 1.5 - 1e-4
-    assert clamped["p0_speed_bonus"] >= 0.35 - 0.30 * 0.7 - 1e-4
+    assert clamped["p0_speed_bonus"] == 0.35, "forbidden_changes must lock parameter strictly to base"
+    rb_fail = evaluate_patch_rollback_guard(
+        {"sniper_chrono_mult": 1.2, "p0_speed_bonus": 0.0},
+        specs,
+        {"infinite_loops": 0, "red_team_status": "ROBUST_META", "norm_entropy": 0.30, "fast_otk_rate": 0.25},
+        {"norm_entropy": 0.85, "fast_otk_rate": 0.02, "avg_turns": 8.0},
+        {"mechanic_preservation_score": 0.32, "game_length_delta": -3.1, "strategy_entropy_delta": -0.55},
+        target=DesignerTarget(min_preservation_score=0.50),
+        policy=pol,
+    )
+    assert rb_fail["passed"] is False and len(rb_fail["rollback_reasons"]) >= 4, f"Expected rollback guard rejection, got {rb_fail}"
     md = prc.render_pr_markdown(res["final_gate_report"], res, title="External 2D Auto-Balance Repair (CppArena)")
     assert "Recommended Minimal-Edit Pareto Frontier" in md
     assert "Designer Gameplay-Identity & Preservation Audit" in md
@@ -987,6 +1154,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--max-edit-cost", type=float, default=0.0, help="Optional maximum edit cost cap (0 = unlimited)")
     ap.add_argument("--max-param-delta-frac", type=float, default=0.0, help="Optional max relative range displacement per parameter in (0, 1] (0 = unlimited)")
     ap.add_argument("--max-turn-delta", type=float, default=0.0, help="Optional max |patched_avg_turns - ref_avg_turns| tempo drift (0 = unlimited)")
+    ap.add_argument("--min-preservation-score", type=float, default=0.0, help="Hard floor on mechanic_preservation_score in [0, 1] (0 = advisory)")
+    ap.add_argument("--preservation-weight", type=float, default=0.25, help="Multi-objective weight on (1 - mechanic_preservation_score)")
+    ap.add_argument("--policy-json", default=None, help="Optional designer policy JSON ({forbidden_changes, protected_mechanics})")
     ap.add_argument("--target-p0-wr", type=float, default=0.50, help="Designer target First-Player WR")
     ap.add_argument("--target-entropy", type=float, default=0.70, help="Designer target Meta normalized entropy")
     ap.add_argument("--target-avg-turns", type=float, default=0.0, help="Optional target average match turns (0 = off)")
@@ -1012,18 +1182,22 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     specs = [parse_param_spec(p) for p in args.param]
     ref_cmd = esb._split_cmd_cli(args.reference_cmd) if args.reference_cmd else None
+    policy = DesignerPolicy.from_dict(json.loads(Path(args.policy_json).read_text(encoding="utf-8"))) if args.policy_json else DesignerPolicy()
     target = DesignerTarget(
         target_p0_wr=float(args.target_p0_wr),
         target_entropy=float(args.target_entropy),
         target_avg_turns=float(args.target_avg_turns),
         max_param_delta_frac=float(args.max_param_delta_frac),
         max_turn_delta=float(args.max_turn_delta),
+        min_preservation_score=float(args.min_preservation_score),
+        preservation_weight=float(args.preservation_weight),
     )
     res = run_external_auto_balance(
         args.cmd_template,
         specs,
         reference_cmd=ref_cmd,
         target=target,
+        policy=policy,
         workers=workers,
         es_generations=max(1, int(args.generations)),
         es_lambda=max(2, int(args.lambda_pop)),

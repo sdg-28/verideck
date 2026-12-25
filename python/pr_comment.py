@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.7.1 Automated GitHub PR Balance Audit Comment & Step Summary Generator.
+VeriDeck v3.8.0 Automated GitHub PR Balance Audit Comment & Step Summary Generator.
 
 Converts any VeriDeck `patch_verify` JSON report (from C++20 `verideck_cli --verify-patch`
 or cross-language `python/external_sim_bridge.py`) + optional Pareto frontier JSON into a
@@ -30,7 +30,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-PR_COMMENT_VERSION = "3.7.1"
+PR_COMMENT_VERSION = "3.8.0"
 
 
 def _md_escape(text: Any) -> str:
@@ -144,6 +144,8 @@ def render_pr_markdown(
     sb = verify_data.get("search_budget") or {}
     if sb:
         budget_parts: List[str] = []
+        if sb.get("budget_tier") and sb.get("budget_tier") != "custom":
+            budget_parts.append(f"tier={sb['budget_tier']}")
         if "pop_size" in sb:
             budget_parts.append(f"pop={sb['pop_size']}×{sb.get('generations', '?')}g")
         if "games" in sb:
@@ -157,8 +159,14 @@ def render_pr_markdown(
             budget_parts.append(f"Hold-out={ho_g}g")
         if sb.get("cross_version_games"):
             budget_parts.append(f"Cross-Ver={sb['cross_version_games']}g")
+        esc = verify_data.get("escalation") or {}
+        esc_note = ""
+        if esc.get("enabled"):
+            esc_note = (
+                f" | **Adaptive CI**: `{'ESCALATED (' + str(esc.get('stage1_tier')) + '→' + str(esc.get('stage2_tier')) + ')' if esc.get('escalated') else str(esc.get('decision', 'stage1'))}`"
+            )
         lines.append(
-            f"> **Search Budget**: `{' | '.join(budget_parts)}` — "
+            f"> **Search Budget**: `{' | '.join(budget_parts)}`{esc_note} — "
             f"_Empirical exploitability is a finite-budget Best-Response lower bound; `0.0%` does not prove zero theoretical exploitability._"
         )
         lines.append("")
@@ -227,22 +235,39 @@ def render_pr_markdown(
                 "",
             ]
 
-    # 4. Optional Pareto Minimal-Fix Suggestions
+    # 4. Optional Pareto Minimal-Fix Suggestions (Balance Loss × Edit Cost × Preservation)
     pareto_pts = _extract_pareto_list(pareto_data)
     if pareto_pts:
-        lines += [
-            "### Recommended Minimal-Edit Pareto Frontier (Verified Hold-out)",
-            "",
-            "| # | Edit Cost | Hold-out Loss | ΔLoss | Exploitability | Candidate Patch |",
-            "| ---: | ---: | ---: | ---: | ---: | :--- |",
-        ]
-        for idx, pt in enumerate(pareto_pts, start=1):
-            ec = float(pt.get("edit_cost", 0.0))
-            hl = float(pt.get("holdout_patched_loss", pt.get("patched_loss", 0.0)))
-            hd = float(pt.get("holdout_loss_delta", pt.get("loss_delta", 0.0)))
-            he = float(pt.get("holdout_exploitability", pt.get("exploitability", 0.0))) * 100.0
-            lbl = _md_escape(pt.get("label", f"Candidate #{idx}"))
-            lines.append(f"| {idx} | `{ec:.2f}` | `{hl:.4f}` | `{hd:+.4f}` | `{he:.1f}%` | {lbl} |")
+        has_pres = any("mechanic_preservation_score" in pt for pt in pareto_pts)
+        if has_pres:
+            lines += [
+                "### Recommended Minimal-Edit Pareto Frontier (Verified Hold-out)",
+                "",
+                "| # | Edit Cost | Hold-out Loss | ΔLoss | Preservation | Exploitability | Candidate Patch |",
+                "| ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
+            ]
+            for idx, pt in enumerate(pareto_pts, start=1):
+                ec = float(pt.get("edit_cost", 0.0))
+                hl = float(pt.get("holdout_patched_loss", pt.get("patched_loss", 0.0)))
+                hd = float(pt.get("holdout_loss_delta", pt.get("loss_delta", 0.0)))
+                pr = float(pt.get("mechanic_preservation_score", 0.0))
+                he = float(pt.get("holdout_exploitability", pt.get("exploitability", 0.0))) * 100.0
+                lbl = _md_escape(pt.get("label", f"Candidate #{idx}"))
+                lines.append(f"| {idx} | `{ec:.2f}` | `{hl:.4f}` | `{hd:+.4f}` | `{pr:.3f}` | `{he:.1f}%` | {lbl} |")
+        else:
+            lines += [
+                "### Recommended Minimal-Edit Pareto Frontier (Verified Hold-out)",
+                "",
+                "| # | Edit Cost | Hold-out Loss | ΔLoss | Exploitability | Candidate Patch |",
+                "| ---: | ---: | ---: | ---: | ---: | :--- |",
+            ]
+            for idx, pt in enumerate(pareto_pts, start=1):
+                ec = float(pt.get("edit_cost", 0.0))
+                hl = float(pt.get("holdout_patched_loss", pt.get("patched_loss", 0.0)))
+                hd = float(pt.get("holdout_loss_delta", pt.get("loss_delta", 0.0)))
+                he = float(pt.get("holdout_exploitability", pt.get("exploitability", 0.0))) * 100.0
+                lbl = _md_escape(pt.get("label", f"Candidate #{idx}"))
+                lines.append(f"| {idx} | `{ec:.2f}` | `{hl:.4f}` | `{hd:+.4f}` | `{he:.1f}%` | {lbl} |")
         lines.append("")
 
     # 5. Optional Designer Gameplay-Identity & Preservation Audit (from external_auto_balance.py)
