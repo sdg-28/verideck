@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.7.1 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol & Multi-Process Pool).
+VeriDeck v3.8.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol, 5-Tier Adaptive Escalation & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,7 +36,7 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "3.7.1"
+BRIDGE_VERSION = "3.8.0"
 
 
 @dataclass
@@ -117,8 +117,53 @@ class BridgeConfig:
     adaptive_stage2a: bool = True
     holdout_pairs: int = 16
     crn_seat_pairs: int = 40
+    cv_scout_builds: int = 48
+    budget_tier: str = "custom"
     exploit_ci_threshold: float = 0.52
     seed: int = 32001
+
+
+# Standardized 5-tier search budgets for Recall-vs-Runtime CI calibration
+BUDGET_TIERS: Dict[str, Dict[str, Any]] = {
+    "tiny": {
+        "pop_size": 12, "generations": 3, "eval_pairs_per_ind": 2,
+        "top_meta_k": 4, "matrix_pairs_per_matchup": 3, "psro_rounds": 1,
+        "red_pop_size": 12, "red_generations": 3, "stage2a_val_pairs": 3,
+        "holdout_pairs": 8, "crn_seat_pairs": 24, "cv_scout_builds": 12,
+    },
+    "fast_ci": {
+        "pop_size": 18, "generations": 5, "eval_pairs_per_ind": 3,
+        "top_meta_k": 5, "matrix_pairs_per_matchup": 5, "psro_rounds": 2,
+        "red_pop_size": 18, "red_generations": 5, "stage2a_val_pairs": 4,
+        "holdout_pairs": 16, "crn_seat_pairs": 40, "cv_scout_builds": 48,
+    },
+    "standard": {
+        "pop_size": 24, "generations": 6, "eval_pairs_per_ind": 3,
+        "top_meta_k": 5, "matrix_pairs_per_matchup": 5, "psro_rounds": 2,
+        "red_pop_size": 24, "red_generations": 6, "stage2a_val_pairs": 6,
+        "holdout_pairs": 16, "crn_seat_pairs": 40, "cv_scout_builds": 72,
+    },
+    "thorough": {
+        "pop_size": 32, "generations": 8, "eval_pairs_per_ind": 3,
+        "top_meta_k": 5, "matrix_pairs_per_matchup": 6, "psro_rounds": 2,
+        "red_pop_size": 32, "red_generations": 8, "stage2a_val_pairs": 6,
+        "holdout_pairs": 16, "crn_seat_pairs": 40, "cv_scout_builds": 112,
+    },
+    "research": {
+        "pop_size": 44, "generations": 10, "eval_pairs_per_ind": 4,
+        "top_meta_k": 6, "matrix_pairs_per_matchup": 6, "psro_rounds": 3,
+        "red_pop_size": 40, "red_generations": 10, "stage2a_val_pairs": 8,
+        "holdout_pairs": 24, "crn_seat_pairs": 48, "cv_scout_builds": 160,
+    },
+}
+
+
+def make_budget_config(tier: str, seed: int = 32001) -> BridgeConfig:
+    """Create a standardized BridgeConfig for one of the 5 named budget tiers."""
+    key = tier.strip().lower()
+    if key not in BUDGET_TIERS:
+        raise ValueError(f"Unknown budget tier '{tier}'; valid: {sorted(BUDGET_TIERS.keys())}")
+    return BridgeConfig(**BUDGET_TIERS[key], budget_tier=key, seed=int(seed))
 
 
 @dataclass
@@ -648,6 +693,7 @@ def evaluate_external_snapshot(
     crn_outs = adapter.simulate_batch(crn_reqs)
     crn_p0_pts = 0.0
     crn_pair_p0: List[float] = []
+    crn_probe_meta: List[Tuple[Any, Any, int, int, int, bool, bool]] = []
     crn_draws = 0
     crn_otks = 0
     crn_turns = 0
@@ -655,9 +701,14 @@ def evaluate_external_snapshot(
     for k in range(0, len(crn_outs), 2):
         o0 = crn_outs[k]
         o1 = crn_outs[k + 1]
+        b0_req, b1_req, ms_req, _ = crn_reqs[k]
         pair_p0 = _score_for(o0.winner, 0) + _score_for(o1.winner, 0)
         crn_p0_pts += pair_p0
         crn_pair_p0.append(0.5 * pair_p0)
+        crn_probe_meta.append((
+            b0_req, b1_req, ms_req, int(o0.winner), int(o1.winner),
+            bool(o0.fast_otk or o1.fast_otk), bool(o0.infinite_loop or o1.infinite_loop),
+        ))
         crn_draws += int(o0.winner == -1) + int(o1.winner == -1)
         crn_otks += int(o0.fast_otk) + int(o1.fast_otk)
         crn_turns += o0.turns + o1.turns
@@ -708,6 +759,7 @@ def evaluate_external_snapshot(
         "_archive_builds": evo["archive_builds"],
         "_last_champ": rt["last_champ_build"],
         "_crn_pair_p0": crn_pair_p0,
+        "_crn_probe_meta": crn_probe_meta,
     }
 
 
@@ -741,6 +793,8 @@ def run_external_patch_gate(
 
     base_pair_p0 = base.pop("_crn_pair_p0", [])
     pat_pair_p0 = pat.pop("_crn_pair_p0", [])
+    base_probe_meta = base.pop("_crn_probe_meta", [])
+    pat_probe_meta = pat.pop("_crn_probe_meta", [])
     base_p0_dev = abs(base["first_player_wr"] - 0.5)
     pat_p0_dev = abs(pat["first_player_wr"] - 0.5)
     n_mat = max(1, int(pat.get("matrix_games", 120)))
@@ -906,18 +960,84 @@ def run_external_patch_gate(
                 k_set.add(bk)
                 cands.append(b)
         rng_cv = random.Random(_derive_seed(cfg.seed, "cross_version_meta_break"))
+
+        # Low-cost Cross-Version Diversity Needle Scout (2 quick CRN pairs per fresh diverse build):
+        # Boosts recall on low-base-rate zero-gradient multi-piece combos with ZERO Max-of-K FPR inflation
+        # because Stage 2b still evaluates ONLY the single selected champion on a fresh 24-pair Hold-out.
+        scout_max_diff = 0.0
+        n_scout = max(0, int(getattr(cfg, "cv_scout_builds", 0))) if ablation.screen_map_elites_archive else 0
+        if n_scout > 0:
+            scout_builds: List[Any] = []
+            tries = 0
+            while len(scout_builds) < n_scout and tries < n_scout * 4:
+                tries += 1
+                sb = patched_adapter.sample_build(rng_cv)
+                sbk = patched_adapter.build_key(sb)
+                if sbk not in k_set:
+                    k_set.add(sbk)
+                    scout_builds.append(sb)
+            if scout_builds:
+                scout_pairs = 2
+                sc_reqs: List[Tuple[Any, Any, int, bool]] = []
+                for sb in scout_builds:
+                    opps_s, wts_s = _non_mirror_pool(sb)
+                    for _ in range(scout_pairs):
+                        opp_s = rng_cv.choices(opps_s, weights=wts_s, k=1)[0]
+                        s0 = rng_cv.getrandbits(63)
+                        s1 = rng_cv.getrandbits(63)
+                        sc_reqs.append((sb, opp_s, s0, False))
+                        sc_reqs.append((opp_s, sb, s1, False))
+                sc_pat_outs = patched_adapter.simulate_batch(sc_reqs)
+                sc_base_outs = baseline_adapter.simulate_batch(sc_reqs)
+                sc_stride = 2 * scout_pairs
+                promoted: List[Tuple[float, Any]] = []
+                for idx_s, sb in enumerate(scout_builds):
+                    off = idx_s * sc_stride
+                    p_sum = 0.0
+                    d_sum = 0.0
+                    for k in range(off, off + sc_stride, 2):
+                        pw = 0.5 * (_score_for(sc_pat_outs[k].winner, 0) + _score_for(sc_pat_outs[k + 1].winner, 1))
+                        bw = 0.5 * (_score_for(sc_base_outs[k].winner, 0) + _score_for(sc_base_outs[k + 1].winner, 1))
+                        p_sum += pw
+                        d_sum += (pw - bw)
+                    swr = p_sum / scout_pairs
+                    sdiff = d_sum / scout_pairs
+                    if sdiff > scout_max_diff:
+                        scout_max_diff = sdiff
+                    if swr >= 0.625 and sdiff >= 0.25:
+                        promoted.append((min(swr - 0.5, sdiff), sb))
+                promoted.sort(key=lambda x: x[0], reverse=True)
+                for _sc, sb in promoted[:6]:
+                    cands.append(sb)
+
         best_cand = cands[0]
         best_sel_score = -2.0
         best_sel_wr = -1.0
         best_sel_diff = -2.0
-        sel_pairs = 6
+        # Scale Stage 2a CRN selection pairs & Stage 2b Hold-out pairs with budget so higher tiers are monotonically sharper
+        sel_pairs = 10 if cfg.pop_size >= 24 else 6
+        # Stratified shared-CRN opponent schedule across all candidates (eliminates cross-candidate draw lottery noise)
+        shared_u = [((k + 0.5) / sel_pairs) for k in range(sel_pairs)]
+        shared_seeds = [(rng_cv.getrandbits(63), rng_cv.getrandbits(63)) for _ in range(sel_pairs)]
+
+        def _pick_by_u(opps: Sequence[Any], wts: Sequence[float], u: float) -> Any:
+            tot = sum(wts)
+            if tot <= 0.0:
+                return opps[0]
+            acc = 0.0
+            target_w = u * tot
+            for op, w in zip(opps, wts):
+                acc += w
+                if acc >= target_w:
+                    return op
+            return opps[-1]
+
         sel_reqs: List[Tuple[Any, Any, int, bool]] = []
         for cand in cands:
             opps, wts = _non_mirror_pool(cand)
-            for _ in range(sel_pairs):
-                opp = rng_cv.choices(opps, weights=wts, k=1)[0]
-                s0 = rng_cv.getrandbits(63)
-                s1 = rng_cv.getrandbits(63)
+            for idx_p in range(sel_pairs):
+                opp = _pick_by_u(opps, wts, shared_u[idx_p])
+                s0, s1 = shared_seeds[idx_p]
                 sel_reqs.append((cand, opp, s0, False))
                 sel_reqs.append((opp, cand, s1, False))
         sel_pat_outs = patched_adapter.simulate_batch(sel_reqs)
@@ -947,7 +1067,7 @@ def run_external_patch_gate(
                 best_sel_wr = sel_wr
                 best_sel_diff = sel_diff
                 best_cand = cand
-        ho_pairs = 24
+        ho_pairs = 32 if cfg.pop_size >= 28 else 24
         rng_cv_ho = random.Random(_derive_seed(cfg.seed, "cross_version_holdout"))
         ho_wr, cv_ci_lo, ho_base_wr, ho_diff, ho_diff_z, twin_wit = _eval_crn_counterfactual(
             best_cand, ho_pairs, rng_cv_ho, record_twin=True
@@ -962,6 +1082,7 @@ def run_external_patch_gate(
             "ci_low": cv_ci_lo,
             "exploit": cv_exploit,
             "games": ho_games,
+            "scout_max_causal_delta": round(float(scout_max_diff), 4),
             "deck": patched_adapter.format_build(best_cand),
             "witness": twin_wit,
         }
@@ -973,6 +1094,81 @@ def run_external_patch_gate(
                 f"95% CI low {cv_ci_lo*100:.1f}%, exploit +{cv_exploit*100:.1f}%)"
             )
 
+    # Guarantee 100% deterministic replayability for every Gate FAIL (including seat-skew, OTK, loop, or entropy failures)
+    failure_witness: Dict[str, Any] = {}
+    if not gate_passed:
+        cv_wit = cv_info.get("witness") or {}
+        rt_wit = pat.get("witness") or {}
+        if cv_wit.get("patched_replay_log") and (
+            cv_wit.get("causal_flip") or any("Cross-Version" in r for r in reasons)
+        ):
+            failure_witness = {
+                "source": "cross_version_twin",
+                "seed": cv_wit.get("seed", 0),
+                "seed_str": str(cv_wit.get("seed_str", cv_wit.get("seed", 0))),
+                "causal_flip": bool(cv_wit.get("causal_flip", False)),
+                "p0_build": cv_wit.get("br_deck") if cv_wit.get("br_first", True) else cv_wit.get("meta_deck"),
+                "p1_build": cv_wit.get("meta_deck") if cv_wit.get("br_first", True) else cv_wit.get("br_deck"),
+                "base_winner": cv_wit.get("base_winner", -1),
+                "base_turns": cv_wit.get("base_turns", 0),
+                "patched_winner": cv_wit.get("patched_winner", -1),
+                "patched_turns": cv_wit.get("patched_turns", 0),
+                "replay_log": list(cv_wit.get("patched_replay_log") or []),
+                "base_replay_log": list(cv_wit.get("base_replay_log") or []),
+            }
+        elif rt_wit.get("replay_log") and any("Red-Team" in r for r in reasons):
+            failure_witness = {
+                "source": "red_team_psro",
+                "seed": rt_wit.get("seed", 0),
+                "seed_str": str(rt_wit.get("seed_str", rt_wit.get("seed", 0))),
+                "causal_flip": False,
+                "p0_build": rt_wit.get("br_deck") if rt_wit.get("br_first", True) else rt_wit.get("meta_deck"),
+                "p1_build": rt_wit.get("meta_deck") if rt_wit.get("br_first", True) else rt_wit.get("br_deck"),
+                "patched_winner": 0 if rt_wit.get("br_first", True) else 1,
+                "patched_turns": rt_wit.get("turns", 0),
+                "replay_log": list(rt_wit.get("replay_log") or []),
+            }
+        elif pat_probe_meta:
+            # Select the most informative CRN probe match (loop > OTK > P0 causal flip > first pair)
+            pick = pat_probe_meta[0]
+            for idx_m, pm in enumerate(pat_probe_meta):
+                bm = base_probe_meta[idx_m] if idx_m < len(base_probe_meta) else None
+                if pm[6]:  # infinite loop
+                    pick = pm
+                    break
+                if pm[5] and (bm is None or not bm[5]):  # new fast OTK
+                    pick = pm
+                    break
+                if bm is not None and pm[3] == 0 and bm[3] != 0:  # P0 seat flip
+                    pick = pm
+                    break
+            b0_w, b1_w, ms_w = pick[0], pick[1], int(pick[2])
+            b_out = baseline_adapter.simulate_match(b0_w, b1_w, ms_w, record_replay=True)
+            p_out = patched_adapter.simulate_match(b0_w, b1_w, ms_w, record_replay=True)
+            failure_witness = {
+                "source": "crn_probe_twin",
+                "seed": ms_w,
+                "seed_str": str(ms_w),
+                "causal_flip": bool(p_out.winner != b_out.winner),
+                "p0_build": patched_adapter.format_build(b0_w),
+                "p1_build": patched_adapter.format_build(b1_w),
+                "base_winner": int(b_out.winner),
+                "base_turns": int(b_out.turns),
+                "patched_winner": int(p_out.winner),
+                "patched_turns": int(p_out.turns),
+                "replay_log": list(p_out.replay_log) or [f"RESULT: winner={p_out.winner} in {p_out.turns}T"],
+                "base_replay_log": list(b_out.replay_log) or [f"RESULT: winner={b_out.winner} in {b_out.turns}T"],
+            }
+        elif cv_wit.get("patched_replay_log"):
+            failure_witness = {
+                "source": "cross_version_twin",
+                "seed": cv_wit.get("seed", 0),
+                "seed_str": str(cv_wit.get("seed_str", cv_wit.get("seed", 0))),
+                "causal_flip": bool(cv_wit.get("causal_flip", False)),
+                "replay_log": list(cv_wit.get("patched_replay_log") or []),
+            }
+
+    elapsed_s = time.perf_counter() - t0
     return {
         "mode": "patch_verify",
         "bridge_version": BRIDGE_VERSION,
@@ -983,6 +1179,7 @@ def run_external_patch_gate(
         "seed_str": str(cfg.seed),
         "elapsed_s": round(elapsed_s, 3),
         "search_budget": {
+            "budget_tier": getattr(cfg, "budget_tier", "custom"),
             "pop_size": cfg.pop_size,
             "generations": cfg.generations,
             "psro_rounds": cfg.psro_rounds,
@@ -990,12 +1187,14 @@ def run_external_patch_gate(
             "red_generations": cfg.red_generations,
             "holdout_games": cfg.holdout_pairs * 2,
             "crn_seat_pairs": cfg.crn_seat_pairs,
+            "cv_scout_builds": getattr(cfg, "cv_scout_builds", 0),
             "cross_version_games": int(cv_info.get("games", 0)),
             "exploitability_semantics": "empirical_finite_budget_br_lower_bound",
             "note": "Empirical exploitability is a finite-budget Best-Response lower bound; 0% does not prove zero theoretical exploitability.",
         },
         "gate_passed": gate_passed,
         "gate_reasons": reasons,
+        "failure_witness": failure_witness,
         "base_loss": base["loss"],
         "patched_loss": pat["loss"],
         "loss_delta": pat["loss"] - base["loss"],
@@ -1004,6 +1203,139 @@ def run_external_patch_gate(
         "patched": pat,
         "modified_cards": [],
     }
+
+
+def evaluate_escalation_triggers(
+    stage1_report: Dict[str, Any],
+    thresholds: GateThresholds = GateThresholds(),
+) -> List[str]:
+    """Pure telemetry uncertainty triggers deciding whether a Stage-1 PASS escalates to Stage 2."""
+    triggers: List[str] = []
+    base = stage1_report.get("baseline") or {}
+    pat = stage1_report.get("patched") or {}
+    cv = stage1_report.get("cross_version") or {}
+
+    if int(cv.get("games", 0)) > 0:
+        if (
+            float(cv.get("causal_delta", 0.0)) >= 0.045
+            or float(cv.get("diff_z", 0.0)) >= 1.35
+            or float(cv.get("br_wr", 0.5)) >= 0.58
+            or float(cv.get("scout_max_causal_delta", 0.0)) >= 0.35
+        ):
+            triggers.append(
+                f"borderline_cross_version(wr={float(cv.get('br_wr', 0.5))*100:.1f}%,"
+                f"diff={float(cv.get('causal_delta', 0.0))*100:+.1f}%,z={float(cv.get('diff_z', 0.0)):.2f},"
+                f"scout={float(cv.get('scout_max_causal_delta', 0.0))*100:+.1f}%)"
+            )
+    if (
+        float(pat.get("exploitability", 0.0)) >= 0.055
+        or float(pat.get("br_holdout_wr", 0.5)) >= 0.57
+        or str(pat.get("red_team_status", "ROBUST_META")) != "ROBUST_META"
+    ):
+        triggers.append(
+            f"borderline_exploit(exp={float(pat.get('exploitability', 0.0))*100:.1f}%,"
+            f"status={pat.get('red_team_status', 'N/A')})"
+        )
+    ent_drop = float(base.get("norm_entropy", 0.0)) - float(pat.get("norm_entropy", 0.0))
+    if ent_drop >= 0.14 or (float(pat.get("norm_entropy", 1.0)) < 0.45 and ent_drop >= 0.08):
+        triggers.append(f"entropy_drift(drop={ent_drop:.3f})")
+    p0_dev = abs(float(pat.get("first_player_wr", 0.5)) - 0.5)
+    p0_shift = abs(float(pat.get("first_player_wr", 0.5)) - float(base.get("first_player_wr", 0.5)))
+    if p0_dev >= thresholds.max_first_player_dev * 0.90 and p0_shift >= 0.045:
+        triggers.append(f"seat_drift(p0={float(pat.get('first_player_wr', 0.5))*100:.1f}%,shift={p0_shift*100:.1f}%)")
+    if float(stage1_report.get("loss_delta", 0.0)) >= 0.055:
+        triggers.append(f"loss_drift(delta={float(stage1_report.get('loss_delta', 0.0)):+.4f})")
+    if (
+        float(pat.get("fast_otk_rate", 0.0)) >= thresholds.max_otk_rate * 0.70
+        and float(pat.get("fast_otk_rate", 0.0)) > float(base.get("fast_otk_rate", 0.0)) + 0.04
+    ):
+        triggers.append(f"otk_drift(otk={float(pat.get('fast_otk_rate', 0.0))*100:.1f}%)")
+    return triggers
+
+
+def run_external_adaptive_gate(
+    baseline_adapter: ExternalGameAdapter,
+    patched_adapter: ExternalGameAdapter,
+    seed: int = 35001,
+    *,
+    stage1_tier: str = "fast_ci",
+    stage2_tier: str = "thorough",
+    thresholds: GateThresholds = GateThresholds(),
+    patch_label: str = "external_patch",
+    cached_stage1_base: Optional[Dict[str, Any]] = None,
+    cached_stage2_base: Optional[Dict[str, Any]] = None,
+    ablation: GateAblationConfig = GateAblationConfig(),
+) -> Dict[str, Any]:
+    """Two-Stage Adaptive CI Gate: fast_ci first, escalating to thorough ONLY on borderline/ambiguous PASS."""
+    t_total = time.perf_counter()
+    cfg1 = make_budget_config(stage1_tier, seed=seed)
+    rep1 = run_external_patch_gate(
+        baseline_adapter,
+        patched_adapter,
+        cfg=cfg1,
+        thresholds=thresholds,
+        patch_label=patch_label,
+        cached_base=cached_stage1_base,
+        ablation=ablation,
+    )
+    t1_elapsed = round(time.perf_counter() - t_total, 3)
+
+    if not rep1["gate_passed"]:
+        rep1["escalation"] = {
+            "enabled": True,
+            "escalated": False,
+            "stage1_tier": stage1_tier,
+            "stage2_tier": None,
+            "triggers": [],
+            "stage1_elapsed_s": t1_elapsed,
+            "stage2_elapsed_s": 0.0,
+            "total_elapsed_s": t1_elapsed,
+            "decision": "stage1_fast_fail",
+        }
+        return rep1
+
+    triggers = evaluate_escalation_triggers(rep1, thresholds=thresholds)
+    if not triggers:
+        rep1["escalation"] = {
+            "enabled": True,
+            "escalated": False,
+            "stage1_tier": stage1_tier,
+            "stage2_tier": None,
+            "triggers": [],
+            "stage1_elapsed_s": t1_elapsed,
+            "stage2_elapsed_s": 0.0,
+            "total_elapsed_s": t1_elapsed,
+            "decision": "stage1_clean_pass",
+        }
+        return rep1
+
+    t2_start = time.perf_counter()
+    stage2_seed = seed if cached_stage2_base is not None else _derive_seed(seed, f"escalate_{stage2_tier}")
+    cfg2 = make_budget_config(stage2_tier, seed=stage2_seed)
+    rep2 = run_external_patch_gate(
+        baseline_adapter,
+        patched_adapter,
+        cfg=cfg2,
+        thresholds=thresholds,
+        patch_label=patch_label,
+        cached_base=cached_stage2_base,
+        ablation=ablation,
+    )
+    t2_elapsed = round(time.perf_counter() - t2_start, 3)
+    tot_elapsed = round(time.perf_counter() - t_total, 3)
+    rep2["elapsed_s"] = tot_elapsed
+    rep2["escalation"] = {
+        "enabled": True,
+        "escalated": True,
+        "stage1_tier": stage1_tier,
+        "stage2_tier": stage2_tier,
+        "triggers": triggers,
+        "stage1_elapsed_s": t1_elapsed,
+        "stage2_elapsed_s": t2_elapsed,
+        "total_elapsed_s": tot_elapsed,
+        "decision": "stage2_escalated_fail" if not rep2["gate_passed"] else "stage2_escalated_pass",
+    }
+    return rep2
 
 
 def save_gate_report(report: Dict[str, Any], out_path: str) -> None:
@@ -1453,6 +1785,12 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--label", default="external_patch", help="Patch label recorded in report")
     ap.add_argument("--workers", type=int, default=4, help="SubprocessSimPool worker count (>=1)")
     ap.add_argument("--seed", type=int, default=35001, help="Deterministic master seed")
+    ap.add_argument(
+        "--budget-tier",
+        default="custom",
+        choices=["custom", "tiny", "fast_ci", "standard", "thorough", "research", "adaptive"],
+        help="Named search budget tier or 'adaptive' (2-stage fast_ci -> thorough escalation)",
+    )
     ap.add_argument("--pop-size", type=int, default=18)
     ap.add_argument("--generations", type=int, default=5)
     ap.add_argument("--psro-rounds", type=int, default=2)
@@ -1469,22 +1807,32 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     if not base_cmd or not pat_cmd:
         ap.error("--base-cmd and --patched-cmd must both be non-empty commands")
     workers = max(1, int(args.workers))
-    cfg = BridgeConfig(
-        pop_size=max(6, int(args.pop_size)),
-        generations=max(1, int(args.generations)),
-        psro_rounds=max(1, int(args.psro_rounds)),
-        holdout_pairs=max(4, int(args.holdout_pairs)),
-        seed=int(args.seed),
-    )
+    tier = str(args.budget_tier).strip().lower()
+    if tier in BUDGET_TIERS:
+        cfg = make_budget_config(tier, seed=int(args.seed))
+    else:
+        cfg = BridgeConfig(
+            pop_size=max(6, int(args.pop_size)),
+            generations=max(1, int(args.generations)),
+            psro_rounds=max(1, int(args.psro_rounds)),
+            holdout_pairs=max(4, int(args.holdout_pairs)),
+            seed=int(args.seed),
+        )
 
     with SubprocessSimPool(base_cmd, num_workers=workers, rpc_timeout_sec=args.rpc_timeout) as base_sim, \
          SubprocessSimPool(pat_cmd, num_workers=workers, rpc_timeout_sec=args.rpc_timeout) as pat_sim:
-        rep = run_external_patch_gate(base_sim, pat_sim, cfg=cfg, patch_label=args.label)
+        if tier == "adaptive":
+            rep = run_external_adaptive_gate(base_sim, pat_sim, seed=int(args.seed), patch_label=args.label)
+        else:
+            rep = run_external_patch_gate(base_sim, pat_sim, cfg=cfg, patch_label=args.label)
 
     if args.verify_parity and workers > 1:
         with SubprocessSimAdapter(base_cmd, rpc_timeout_sec=args.rpc_timeout) as b1, \
              SubprocessSimAdapter(pat_cmd, rpc_timeout_sec=args.rpc_timeout) as p1:
-            rep_1w = run_external_patch_gate(b1, p1, cfg=cfg, patch_label=args.label)
+            if tier == "adaptive":
+                rep_1w = run_external_adaptive_gate(b1, p1, seed=int(args.seed), patch_label=args.label)
+            else:
+                rep_1w = run_external_patch_gate(b1, p1, cfg=cfg, patch_label=args.label)
         checks = (
             ("gate_passed", rep["gate_passed"], rep_1w["gate_passed"]),
             ("loss_delta", round(rep["loss_delta"], 9), round(rep_1w["loss_delta"], 9)),
