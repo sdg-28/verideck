@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.6.0 Universal External-Engine Multi-Objective Auto-Balancer
+VeriDeck v3.7.1 Universal External-Engine Multi-Objective Auto-Balancer
 (Baseline-Cached Cross-Version Repair + Separable Adaptive ES + Pareto Frontier).
 
 Automatically tunes continuous (`float`) and discrete (`int`) numeric parameters of ANY
@@ -62,7 +62,7 @@ if str(PY_DIR) not in sys.path:
 import external_sim_bridge as esb  # noqa: E402
 import pr_comment as prc  # noqa: E402
 
-EXT_BALANCER_VERSION = "3.7.0"
+EXT_BALANCER_VERSION = "3.7.1"
 
 
 class RbfSurrogate:
@@ -169,6 +169,104 @@ class DesignerTarget:
     target_p0_wr: float = 0.50
     target_entropy: float = 0.70
     target_avg_turns: float = 0.0  # 0 disables tempo target
+    max_param_delta_frac: float = 0.0  # 0 disables per-parameter relative displacement cap
+    max_turn_delta: float = 0.0  # 0 disables max |patched_avg_turns - ref_avg_turns| cap
+
+
+def effective_param_bounds(sp: ParamSpec, max_param_delta_frac: float = 0.0) -> Tuple[float, float]:
+    """Return [eff_lo, eff_hi] respecting both physical [lo, hi] and optional designer delta budget."""
+    if max_param_delta_frac <= 0.0:
+        return sp.lo, sp.hi
+    span = sp.hi - sp.lo
+    half_cap = min(1.0, max(0.0, float(max_param_delta_frac))) * span
+    eff_lo = max(sp.lo, sp.base - half_cap)
+    eff_hi = min(sp.hi, sp.base + half_cap)
+    if eff_hi <= eff_lo:
+        return sp.base, sp.base
+    return eff_lo, eff_hi
+
+
+def clamp_params_to_budget(
+    params: Dict[str, float],
+    specs: Sequence[ParamSpec],
+    max_param_delta_frac: float = 0.0,
+) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    for sp in specs:
+        eff_lo, eff_hi = effective_param_bounds(sp, max_param_delta_frac)
+        raw = float(params[sp.name])
+        bounded = min(eff_hi, max(eff_lo, raw))
+        out[sp.name] = sp.clamp_and_cast(bounded)
+    return out
+
+
+def compute_preservation_audit(
+    params: Dict[str, float],
+    specs: Sequence[ParamSpec],
+    patched_snap: Dict[str, Any],
+    ref_snap: Optional[Dict[str, Any]],
+    target: DesignerTarget,
+    max_edit_cost: float = 0.0,
+) -> Dict[str, Any]:
+    """Compute designer gameplay-identity & parameter-budget audit metrics."""
+    delta_budget: Dict[str, Dict[str, Any]] = {}
+    rel_fracs: List[float] = []
+    all_params_within = True
+    for sp in specs:
+        span = max(1e-9, sp.hi - sp.lo)
+        rec = float(params[sp.name])
+        abs_d = abs(rec - sp.base)
+        rel_f = round(abs_d / span, 4)
+        rel_fracs.append(min(1.0, rel_f))
+        within = (
+            True
+            if target.max_param_delta_frac <= 0.0
+            else (rel_f <= target.max_param_delta_frac + 1e-4)
+        )
+        if not within:
+            all_params_within = False
+        delta_budget[sp.name] = {
+            "base": sp.base,
+            "recommended": rec,
+            "abs_delta": round(abs_d, 4),
+            "rel_range_frac": rel_f,
+            "max_allowed_frac": round(target.max_param_delta_frac, 4) if target.max_param_delta_frac > 0.0 else None,
+            "within_budget": within,
+        }
+
+    pat_turns = float(patched_snap.get("avg_turns", 0.0))
+    ref_turns = float((ref_snap or {}).get("avg_turns", pat_turns))
+    turn_delta = round(pat_turns - ref_turns, 3)
+
+    pat_ent = float(patched_snap.get("norm_entropy", 0.0))
+    ref_ent = float((ref_snap or {}).get("norm_entropy", pat_ent))
+    ent_delta = round(pat_ent - ref_ent, 4)
+
+    mean_rel_delta = float(sum(rel_fracs) / max(1, len(rel_fracs)))
+    param_retention = max(0.0, 1.0 - mean_rel_delta)
+    tempo_retention = max(0.0, 1.0 - min(1.0, abs(turn_delta) / max(2.0, abs(ref_turns) * 0.5, 2.0)))
+    entropy_retention = max(0.0, 1.0 - min(1.0, max(0.0, ref_ent - pat_ent) / 0.5))
+    mech_score = round(0.55 * param_retention + 0.25 * tempo_retention + 0.20 * entropy_retention, 4)
+
+    edit_cost = compute_param_edit_cost(params, specs)
+    cost_ok = (max_edit_cost <= 0.0) or (edit_cost <= max_edit_cost + 1e-9)
+    turn_ok = (target.max_turn_delta <= 0.0) or (abs(turn_delta) <= target.max_turn_delta + 1e-6)
+    constraints = {
+        "target_p0_wr": target.target_p0_wr,
+        "target_entropy": target.target_entropy,
+        "target_avg_turns": target.target_avg_turns if target.target_avg_turns > 0.0 else None,
+        "max_edit_cost": max_edit_cost if max_edit_cost > 0.0 else None,
+        "max_param_delta_frac": target.max_param_delta_frac if target.max_param_delta_frac > 0.0 else None,
+        "max_turn_delta": target.max_turn_delta if target.max_turn_delta > 0.0 else None,
+        "all_constraints_satisfied": bool(all_params_within and cost_ok and turn_ok),
+    }
+    return {
+        "parameter_delta_budget": delta_budget,
+        "mechanic_preservation_score": mech_score,
+        "game_length_delta": turn_delta,
+        "strategy_entropy_delta": ent_delta,
+        "designer_constraints": constraints,
+    }
 
 
 def compute_target_loss(
@@ -223,13 +321,17 @@ def _is_snapshot_healthy(
     snap: Dict[str, Any],
     target: DesignerTarget,
     gate_passed: Optional[bool] = None,
+    ref_snap: Optional[Dict[str, Any]] = None,
 ) -> bool:
     p0_limit = esb.GateThresholds().abs_max_first_player_dev  # 0.15 aligned with CI Gate red-line
     p0_ok = abs(float(snap.get("first_player_wr", 0.5)) - target.target_p0_wr) <= p0_limit
     loops_ok = int(snap.get("infinite_loops", 0)) == 0
     rt_ok = str(snap.get("red_team_status", "")) != "UNCOUNTERED_THREAT"
     gate_ok = True if gate_passed is None else bool(gate_passed)
-    return p0_ok and loops_ok and rt_ok and gate_ok
+    turn_ok = True
+    if target.max_turn_delta > 0.0 and ref_snap is not None:
+        turn_ok = abs(float(snap.get("avg_turns", 0.0)) - float(ref_snap.get("avg_turns", 0.0))) <= target.max_turn_delta + 1e-6
+    return p0_ok and loops_ok and rt_ok and gate_ok and turn_ok
 
 
 def extract_pareto_front(items: Sequence[Dict[str, Any]], loss_key: str) -> List[Dict[str, Any]]:
@@ -277,7 +379,11 @@ def _evaluate_candidate(
             cv = None
             gate_passed = None
     loss = compute_target_loss(snap, target, cross_version=cv, gate_passed=gate_passed)
-    healthy = _is_snapshot_healthy(snap, target, gate_passed=gate_passed)
+    if target.max_turn_delta > 0.0 and cached_ref_snap is not None:
+        turn_excess = max(0.0, abs(float(snap.get("avg_turns", 0.0)) - float(cached_ref_snap.get("avg_turns", 0.0))) - target.max_turn_delta)
+        if turn_excess > 0.0:
+            loss = round(loss + 0.35 * turn_excess, 6)
+    healthy = _is_snapshot_healthy(snap, target, gate_passed=gate_passed, ref_snap=cached_ref_snap)
     return {
         "params": dict(params),
         "label": label,
@@ -383,7 +489,14 @@ def run_external_auto_balance(
         evaluated: List[Dict[str, Any]] = [base_eval]
         seen_keys = {tuple(base_params[sp.name] for sp in specs)}
 
-        mean_u = np.array([(sp.base - sp.lo) / (sp.hi - sp.lo) for sp in specs], dtype=np.float64)
+        eff_bounds = [effective_param_bounds(sp, target.max_param_delta_frac) for sp in specs]
+        mean_u = np.array(
+            [
+                (sp.base - eff_bounds[i][0]) / max(1e-9, eff_bounds[i][1] - eff_bounds[i][0])
+                for i, sp in enumerate(specs)
+            ],
+            dtype=np.float64,
+        )
         sigma_u = np.full(d, 0.35, dtype=np.float64)
         mu = max(2, es_lambda // 2)
 
@@ -392,10 +505,11 @@ def run_external_auto_balance(
             if gen == 0:
                 if d == 1:
                     qs = (0.05, 0.25, 0.50, 0.75, 0.95)
+                    elo, ehi = eff_bounds[0]
                     for q in qs:
-                        proposals.append({specs[0].name: specs[0].clamp_and_cast(specs[0].lo + q * (specs[0].hi - specs[0].lo))})
+                        proposals.append({specs[0].name: specs[0].clamp_and_cast(elo + q * (ehi - elo))})
                 else:
-                    # Latin-Hypercube stratified probes across [0.05, 0.95]^d for unbiased multi-knob coverage
+                    # Latin-Hypercube stratified probes across [0.05, 0.95]^d of effective designer-allowed box
                     n_lhs = max(es_lambda, 2 * d + 2)
                     strata = [list(range(n_lhs)) for _ in range(d)]
                     for dim_s in strata:
@@ -403,8 +517,9 @@ def run_external_auto_balance(
                     for k_idx in range(n_lhs):
                         cand = {}
                         for dim_i, sp in enumerate(specs):
+                            elo, ehi = eff_bounds[dim_i]
                             u = (strata[dim_i][k_idx] + 0.5) / n_lhs
-                            cand[sp.name] = sp.clamp_and_cast(sp.lo + u * (sp.hi - sp.lo))
+                            cand[sp.name] = sp.clamp_and_cast(elo + u * (ehi - elo))
                         proposals.append(cand)
             elif gen >= 1:
                 # Hybrid Memetic ES (general-purpose, zero game-specific assumptions):
@@ -429,7 +544,13 @@ def run_external_auto_balance(
                 # 2) RBF Surrogate-Assisted LCB acquisition (screens 64 virtual candidates in <1ms)
                 if use_surrogate and len(evaluated) >= d + 2:
                     xs_fit = np.array(
-                        [[(e["params"][sp.name] - sp.lo) / (sp.hi - sp.lo) for sp in specs] for e in evaluated],
+                        [
+                            [
+                                (e["params"][sp.name] - eff_bounds[i][0]) / max(1e-9, eff_bounds[i][1] - eff_bounds[i][0])
+                                for i, sp in enumerate(specs)
+                            ]
+                            for e in evaluated
+                        ],
                         dtype=np.float64,
                     )
                     ys_fit = np.array([float(e["train_loss"]) for e in evaluated], dtype=np.float64)
@@ -446,7 +567,7 @@ def run_external_auto_balance(
                     for s_idx in np.argsort(lcb_scores)[:n_surr]:
                         u_pick = pool_arr[int(s_idx)]
                         proposals.append({
-                            sp.name: sp.clamp_and_cast(sp.lo + float(u_pick[i]) * (sp.hi - sp.lo))
+                            sp.name: sp.clamp_and_cast(eff_bounds[i][0] + float(u_pick[i]) * (eff_bounds[i][1] - eff_bounds[i][0]))
                             for i, sp in enumerate(specs)
                         })
                 # 3) Local Hooke-Jeeves step from best overall elite along a random axis
@@ -454,20 +575,23 @@ def run_external_auto_balance(
                 for sign in (-1.0, 1.0):
                     axis_i = rng.randrange(d)
                     sp = specs[axis_i]
+                    elo, ehi = eff_bounds[axis_i]
                     step_cand = dict(best_all["params"])
                     step_cand[sp.name] = sp.clamp_and_cast(
-                        step_cand[sp.name] + sign * float(sigma_u[axis_i]) * (sp.hi - sp.lo) * 0.6
+                        min(ehi, max(elo, step_cand[sp.name] + sign * float(sigma_u[axis_i]) * (ehi - elo) * 0.6))
                     )
                     proposals.append(step_cand)
             while len(proposals) < es_lambda:
                 cand = {}
                 for i, sp in enumerate(specs):
+                    elo, ehi = eff_bounds[i]
                     u = float(mean_u[i] + rng.gauss(0.0, float(sigma_u[i])))
                     u = min(1.0, max(0.0, u))
-                    cand[sp.name] = sp.clamp_and_cast(sp.lo + u * (sp.hi - sp.lo))
+                    cand[sp.name] = sp.clamp_and_cast(elo + u * (ehi - elo))
                 proposals.append(cand)
 
-            for cand in proposals:
+            for raw_cand in proposals:
+                cand = clamp_params_to_budget(raw_cand, specs, target.max_param_delta_frac)
                 key = tuple(cand[sp.name] for sp in specs)
                 if key in seen_keys:
                     continue
@@ -489,7 +613,13 @@ def run_external_auto_balance(
 
             elites = sorted(evaluated, key=lambda e: (0 if e["train_healthy"] else 1, e["train_loss"], e["edit_cost"]))[:mu]
             elite_u = np.array(
-                [[(e["params"][sp.name] - sp.lo) / (sp.hi - sp.lo) for sp in specs] for e in elites],
+                [
+                    [
+                        (e["params"][sp.name] - eff_bounds[i][0]) / max(1e-9, eff_bounds[i][1] - eff_bounds[i][0])
+                        for i, sp in enumerate(specs)
+                    ]
+                    for e in elites
+                ],
                 dtype=np.float64,
             )
             # Standard CMA-ES log-linear rank weights for elites
@@ -588,6 +718,7 @@ def run_external_auto_balance(
             ho_healthy = _is_snapshot_healthy(
                 rep["patched"], target,
                 gate_passed=rep["gate_passed"] if reference_cmd else None,
+                ref_snap=rep.get("baseline"),
             ) and (ho_delta <= -min_improvement)
             entry = {
                 "label": cand["label"],
@@ -669,15 +800,26 @@ def run_external_auto_balance(
         gate_passed=final_rep["gate_passed"] if reference_cmd else None,
     )
     final_delta = round(final_pat_loss - final_initial_loss, 6)
+    preservation = compute_preservation_audit(
+        best_champ["params"],
+        specs,
+        final_rep["patched"],
+        final_rep.get("baseline"),
+        target,
+        max_edit_cost=max_edit_cost,
+    )
     final_ok = _is_snapshot_healthy(
         final_rep["patched"], target,
         gate_passed=final_rep["gate_passed"] if reference_cmd else None,
-    ) and (final_delta < 0.0)
+        ref_snap=final_rep.get("baseline"),
+    ) and (final_delta < 0.0) and bool(preservation["designer_constraints"]["all_constraints_satisfied"])
     if verbose:
         print(
             f"  [Final Confirm] Loss {final_initial_loss:.4f} -> {final_pat_loss:.4f} ({final_delta:+.4f}) | "
             f"P0={final_rep['patched']['first_player_wr']*100:.1f}% | "
-            f"Exploit={final_rep['patched']['exploitability']*100:.1f}% | "
+            f"EmpiricalExploit={final_rep['patched']['exploitability']*100:.1f}% (BR LB) | "
+            f"Preservation={preservation['mechanic_preservation_score']:.3f} "
+            f"(ΔTurns={preservation['game_length_delta']:+.2f}, ΔEnt={preservation['strategy_entropy_delta']:+.3f}) | "
             f"Gate={'PASS' if final_rep['gate_passed'] else 'FAIL'} | Confirmed={'PASS' if final_ok else 'FAIL'}"
         )
 
@@ -696,6 +838,11 @@ def run_external_auto_balance(
         "final_base_loss": round(final_initial_loss, 4),
         "final_patched_loss": round(final_pat_loss, 4),
         "final_loss_delta": round(final_delta, 4),
+        "parameter_delta_budget": preservation["parameter_delta_budget"],
+        "mechanic_preservation_score": preservation["mechanic_preservation_score"],
+        "game_length_delta": preservation["game_length_delta"],
+        "strategy_entropy_delta": preservation["strategy_entropy_delta"],
+        "designer_constraints": preservation["designer_constraints"],
         "pareto_frontier": pareto_summary,
         "final_gate_report": final_rep,
     }
@@ -748,12 +895,28 @@ def _run_self_test(workers: int) -> int:
     assert abs(rep_p0b) < 0.18, f"Expected repaired |p0_speed_bonus| < 0.18, got {rep_p0b}"
     assert res["final_loss_delta"] < -0.50, f"Expected major loss drop, got {res['final_loss_delta']}"
     assert res["final_gate_report"]["gate_passed"] is True
+    for req_key in (
+        "parameter_delta_budget",
+        "mechanic_preservation_score",
+        "game_length_delta",
+        "strategy_entropy_delta",
+        "designer_constraints",
+    ):
+        assert req_key in res, f"Missing designer preservation audit key: {req_key}"
+    assert 0.0 <= float(res["mechanic_preservation_score"]) <= 1.0
+    # Verify hard designer parameter-delta budget clamping works deterministically
+    clamped = clamp_params_to_budget({"sniper_chrono_mult": 1.0, "p0_speed_bonus": -0.2}, specs, max_param_delta_frac=0.30)
+    assert clamped["sniper_chrono_mult"] >= 2.35 - 0.30 * 1.5 - 1e-4
+    assert clamped["p0_speed_bonus"] >= 0.35 - 0.30 * 0.7 - 1e-4
     md = prc.render_pr_markdown(res["final_gate_report"], res, title="External 2D Auto-Balance Repair (CppArena)")
     assert "Recommended Minimal-Edit Pareto Frontier" in md
+    assert "Designer Gameplay-Identity & Preservation Audit" in md
+    assert "Search Budget" in md
     print(
         f"[PASS] external_auto_balance 2D self-test (v{EXT_BALANCER_VERSION}) | "
         f"sniper_chrono_mult: 2.35 -> {rep_mult:.3f}, p0_speed_bonus: 0.35 -> {rep_p0b:+.3f} | "
         f"Final Loss: {res['final_base_loss']:.4f} -> {res['final_patched_loss']:.4f} ({res['final_loss_delta']:+.4f}) | "
+        f"Preservation={res['mechanic_preservation_score']:.3f} | "
         f"CI Gate=PASS | Pareto={len(res['pareto_frontier'])} pts | elapsed={res['elapsed_s']:.2f}s"
     )
     return 0
@@ -822,6 +985,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--lambda-pop", type=int, default=6, help="Candidates per ES generation")
     ap.add_argument("--pareto-verify-k", type=int, default=3, help="Pareto frontier points verified on Hold-out")
     ap.add_argument("--max-edit-cost", type=float, default=0.0, help="Optional maximum edit cost cap (0 = unlimited)")
+    ap.add_argument("--max-param-delta-frac", type=float, default=0.0, help="Optional max relative range displacement per parameter in (0, 1] (0 = unlimited)")
+    ap.add_argument("--max-turn-delta", type=float, default=0.0, help="Optional max |patched_avg_turns - ref_avg_turns| tempo drift (0 = unlimited)")
     ap.add_argument("--target-p0-wr", type=float, default=0.50, help="Designer target First-Player WR")
     ap.add_argument("--target-entropy", type=float, default=0.70, help="Designer target Meta normalized entropy")
     ap.add_argument("--target-avg-turns", type=float, default=0.0, help="Optional target average match turns (0 = off)")
@@ -851,6 +1016,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         target_p0_wr=float(args.target_p0_wr),
         target_entropy=float(args.target_entropy),
         target_avg_turns=float(args.target_avg_turns),
+        max_param_delta_frac=float(args.max_param_delta_frac),
+        max_turn_delta=float(args.max_turn_delta),
     )
     res = run_external_auto_balance(
         args.cmd_template,

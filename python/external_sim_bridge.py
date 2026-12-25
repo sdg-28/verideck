@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.5.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol & Multi-Process Pool).
+VeriDeck v3.7.1 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,7 +36,7 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "3.7.0"
+BRIDGE_VERSION = "3.7.1"
 
 
 @dataclass
@@ -976,11 +976,24 @@ def run_external_patch_gate(
     return {
         "mode": "patch_verify",
         "bridge_version": BRIDGE_VERSION,
+        "verideck_version": BRIDGE_VERSION,
         "rules_file": baseline_adapter.name,
         "patch_file": patch_label,
         "seed": cfg.seed,
         "seed_str": str(cfg.seed),
         "elapsed_s": round(elapsed_s, 3),
+        "search_budget": {
+            "pop_size": cfg.pop_size,
+            "generations": cfg.generations,
+            "psro_rounds": cfg.psro_rounds,
+            "red_pop_size": cfg.red_pop_size,
+            "red_generations": cfg.red_generations,
+            "holdout_games": cfg.holdout_pairs * 2,
+            "crn_seat_pairs": cfg.crn_seat_pairs,
+            "cross_version_games": int(cv_info.get("games", 0)),
+            "exploitability_semantics": "empirical_finite_budget_br_lower_bound",
+            "note": "Empirical exploitability is a finite-budget Best-Response lower bound; 0% does not prove zero theoretical exploitability.",
+        },
         "gate_passed": gate_passed,
         "gate_reasons": reasons,
         "base_loss": base["loss"],

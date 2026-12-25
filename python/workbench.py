@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.5.0 Local Designer Web Workbench (Zero External Dependencies).
+VeriDeck v3.7.1 Local Designer Web Workbench (Zero External Dependencies).
 
 Pure Python stdlib (`http.server`) interactive UI for game designers:
   1. Browse any `.card` ruleset and edit card stats (cost/atk/hp) or global rules
@@ -41,7 +41,7 @@ import external_sim_bridge as esb  # noqa: E402
 import table_patch_mapper as tpm  # noqa: E402
 import workbench_generator as wg  # noqa: E402
 
-WORKBENCH_VERSION = "3.7.0"
+WORKBENCH_VERSION = "3.7.1"
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB request cap
 
 
@@ -439,7 +439,7 @@ function renderGateResult(d) {{
       <tbody>
         <tr><td>First-Player WR</td><td>${{(d.baseline.first_player_wr*100).toFixed(1)}}%</td><td>${{(d.patched.first_player_wr*100).toFixed(1)}}%</td></tr>
         <tr><td>Meta Entropy (Norm)</td><td>${{d.baseline.norm_entropy.toFixed(3)}}</td><td>${{d.patched.norm_entropy.toFixed(3)}}</td></tr>
-        <tr><td>Empirical Exploit</td><td>${{(d.baseline.exploitability*100).toFixed(1)}}%</td><td>${{(d.patched.exploitability*100).toFixed(1)}}% (${{esc(d.patched.red_team_status)}})</td></tr>
+        <tr><td>Empirical Exploit (BR Lower Bound)</td><td>${{(d.baseline.exploitability*100).toFixed(1)}}%</td><td>${{(d.patched.exploitability*100).toFixed(1)}}% (${{esc(d.patched.red_team_status)}})</td></tr>
         <tr><td>Max |Card ΔWR|</td><td>${{(d.baseline.max_abs_card_delta*100).toFixed(1)}}%</td><td>${{(d.patched.max_abs_card_delta*100).toFixed(1)}}%</td></tr>
       </tbody>
     </table>${{twinHtml}}${{witHtml}}`;

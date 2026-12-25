@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v2.1 博弈论数值平衡全景体检报告生成器
+VeriDeck v3.7.1 博弈论数值平衡全景体检报告生成器
 轻工业仪器美学 (Braun / Teenage Engineering 风格)，零外部 CDN 离线单文件 HTML：
 1. 单卡/实体多维体检表：IS-MCTS 消融 ΔWR / Benjamini-Hochberg FDR q-value / 95% Wilson CI
 2. Home-Advantage Bradley-Terry (去先手偏差强度 pi 与全局先手乘子 gamma) + Empirical Bayes 稀疏矩阵收缩
@@ -15,7 +15,7 @@ import math
 from collections import Counter
 from pathlib import Path
 
-VERIDECK_VERSION = "3.7.0"
+VERIDECK_VERSION = "3.7.1"
 
 
 def wilson_interval(wins: float, total: int, z: float = 1.96) -> tuple[float, float]:
@@ -808,6 +808,15 @@ def render_html(summary: dict, output_path: Path, title_suffix: str = "") -> Non
     pareto_svg = build_pareto_svg(summary["cards"])
     hist_svg = build_turn_hist_svg(summary["turn_hist"])
 
+    sb = data.get("search_budget") or {}
+    sb_html = ""
+    if sb:
+        sb_items = [f"{k}={v}" for k, v in sb.items() if k not in ("note", "exploitability_semantics")]
+        sb_html = (
+            f"<div class='meta' style='margin-top:6px;'><strong>Search Budget:</strong> "
+            f"<code>{html_lib.escape(' | '.join(sb_items))}</code> — "
+            f"<em>{html_lib.escape(str(sb.get('note', 'Empirical exploitability is a finite-budget BR lower bound.')))}</em></div>"
+        )
     html_doc = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -916,7 +925,7 @@ def render_html(summary: dict, output_path: Path, title_suffix: str = "") -> Non
 <div class="container">
   <header>
     <div>
-      <div class="eyebrow mono">VERIDECK BALANCE DIAGNOSTIC INSTRUMENT / V2.3</div>
+      <div class="eyebrow mono">VERIDECK BALANCE DIAGNOSTIC INSTRUMENT / V3.7.1</div>
       <h1>回合制卡牌数值平衡全景体检报告 {html_lib.escape(title_suffix)}</h1>
     </div>
     <div class="meta-bar mono">
@@ -1413,11 +1422,20 @@ def render_external_html(summary: dict, output_path: Path, title_suffix: str = "
     dur_svg = build_ext_duration_hist_svg(summary.get("durations", []), summary.get("duration_unit", "turns"))
 
     title = html_lib.escape(summary["game_name"] + (f" · {title_suffix}" if title_suffix else ""))
+    sb = data.get("search_budget") or {}
+    sb_html = ""
+    if sb:
+        sb_items = [f"{k}={v}" for k, v in sb.items() if k not in ("note", "exploitability_semantics")]
+        sb_html = (
+            f"<div class='meta' style='margin-top:6px;'><strong>Search Budget:</strong> "
+            f"<code>{html_lib.escape(' | '.join(sb_items))}</code> — "
+            f"<em>{html_lib.escape(str(sb.get('note', 'Empirical exploitability is a finite-budget BR lower bound.')))}</em></div>"
+        )
     html_doc = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>VeriDeck v2.1 External Telemetry Audit — {title}</title>
+<title>VeriDeck v{VERIDECK_VERSION} External Telemetry Audit — {title}</title>
 <style>
   body {{ margin:0; background:#F4F3EE; color:#181817; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; }}
   .wrap {{ max-width:1160px; margin:0 auto; padding:28px 20px 56px; }}
@@ -1441,7 +1459,7 @@ def render_external_html(summary: dict, output_path: Path, title_suffix: str = "
 </head>
 <body>
 <div class="wrap">
-  <h1 style="margin:0 0 4px;">VeriDeck v2.2 Balance Audit · {title}</h1>
+  <h1 style="margin:0 0 4px;">VeriDeck v{VERIDECK_VERSION} Balance Audit · {title}</h1>
   <div class="sub">Protocol: verideck.telemetry.v1 · Genre: {html_lib.escape(summary['genre'])}{' · Symmetry Mode (Seat-Only)' if summary.get('symmetry_mode') else ''} · {summary['total_matches']} Matches</div>
   <div class="kpis">
     <div class="card"><div class="lbl">First-Player / Side-A WR</div><div class="val">{summary['first_player_wr']*100:.1f}%</div><div class="sub">95% CI [{summary['p0_ci_low']*100:.1f}%, {summary['p0_ci_high']*100:.1f}%] · Draw {summary['draw_rate']*100:.1f}%</div></div>
@@ -1492,7 +1510,7 @@ def render_patch_verify_html(data: dict, output_path: Path, title_suffix: str = 
     metrics_rows = [
         ("Composite Loss L(θ)", f"{data['base_loss']:.4f}", f"{data['patched_loss']:.4f}", f"{loss_delta:+.4f}", loss_delta <= 0),
         ("First-Player WR", f"{base['first_player_wr']*100:.1f}%", f"{patched['first_player_wr']*100:.1f}%", f"{(patched['first_player_wr']-base['first_player_wr'])*100:+.1f}%", abs(patched['first_player_wr']-0.5) <= abs(base['first_player_wr']-0.5)),
-        ("Empirical Exploitability (Residual BR Lower Bound)", f"{base['exploitability']*100:.1f}%", f"{patched['exploitability']*100:.1f}%", f"{(patched['exploitability']-base['exploitability'])*100:+.1f}%", patched['exploitability'] <= base['exploitability']),
+        ("Empirical Exploitability (Finite-Budget BR Lower Bound)", f"{base['exploitability']*100:.1f}%", f"{patched['exploitability']*100:.1f}%", f"{(patched['exploitability']-base['exploitability'])*100:+.1f}%", patched['exploitability'] <= base['exploitability']),
         ("Empirical Exploitability (Initial R0)", f"{b_init_exp*100:.1f}%", f"{p_init_exp*100:.1f}%", f"{(p_init_exp-b_init_exp)*100:+.1f}%", p_init_exp <= b_init_exp),
         ("Skill Expression (IS-MCTS)", f"{base['skill_wr']*100:.1f}%", f"{patched['skill_wr']*100:.1f}%", f"{(patched['skill_wr']-base['skill_wr'])*100:+.1f}%", patched['skill_wr'] >= base['skill_wr']),
         ("Meta Entropy (Norm)", f"{base['norm_entropy']:.3f}", f"{patched['norm_entropy']:.3f}", f"{patched['norm_entropy']-base['norm_entropy']:+.3f}", patched['norm_entropy'] >= base['norm_entropy']),
@@ -1608,6 +1626,15 @@ def render_patch_verify_html(data: dict, output_path: Path, title_suffix: str = 
   </section>"""
 
     t_suffix = f" — {html_lib.escape(title_suffix)}" if title_suffix else ""
+    sb = data.get("search_budget") or {}
+    sb_html = ""
+    if sb:
+        sb_items = [f"{k}={v}" for k, v in sb.items() if k not in ("note", "exploitability_semantics")]
+        sb_html = (
+            f"<div class='meta' style='margin-top:6px;'><strong>Search Budget:</strong> "
+            f"<code>{html_lib.escape(' | '.join(sb_items))}</code> — "
+            f"<em>{html_lib.escape(str(sb.get('note', 'Empirical exploitability is a finite-budget BR lower bound.')))}</em></div>"
+        )
     html_doc = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1637,6 +1664,7 @@ def render_patch_verify_html(data: dict, output_path: Path, title_suffix: str = 
   <section class="panel">
     <h2 style="margin:0 0 8px;font-size:15px;">01 / CI Gate Verdict</h2>
     <div style="font-size:14px;">Composite Loss: <strong>{data['base_loss']:.4f}</strong> → <strong style="color:{loss_color};">{data['patched_loss']:.4f}</strong> (<span style="color:{loss_color};font-weight:700;">{loss_delta:+.4f}</span>) · Red-Team Status: <code>{html_lib.escape(str(base.get('red_team_status', '')))}</code> → <code>{html_lib.escape(str(patched.get('red_team_status', '')))}</code></div>
+    {sb_html}
     {reasons_html}
   </section>
   <section class="panel">
@@ -1674,7 +1702,7 @@ def main() -> None:
         print(f"Composite Loss   : {data['base_loss']:.4f} -> {data['patched_loss']:.4f} ({data['loss_delta']:+.4f})")
         b, p = data["baseline"], data["patched"]
         print(f"First-Player WR  : {b['first_player_wr']*100:.1f}% -> {p['first_player_wr']*100:.1f}%")
-        print(f"Exploitability   : {b['exploitability']*100:.1f}% -> {p['exploitability']*100:.1f}% ({b['red_team_status']} -> {p['red_team_status']})")
+        print(f"Empirical Exploit: {b['exploitability']*100:.1f}% -> {p['exploitability']*100:.1f}% (finite-budget BR lower bound; {b['red_team_status']} -> {p['red_team_status']})")
         print(f"Skill Expression : {b['skill_wr']*100:.1f}% -> {p['skill_wr']*100:.1f}%")
         print(f"Max |Card ΔWR|   : {b['max_abs_card_delta']*100:.1f}% -> {p['max_abs_card_delta']*100:.1f}%")
         cv = data.get("cross_version") or {}

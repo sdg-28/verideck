@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.4.0 Interactive Local Balance Workbench Generator (Zero-CDN, Single-File HTML).
+VeriDeck v3.7.1 Interactive Local Balance Workbench Generator (Zero-CDN, Single-File HTML).
 
 Combines VeriDeck's JSON/CSV artifacts into a self-contained interactive HTML/JS
 workbench for game designers and balance engineers:
@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
-WORKBENCH_VERSION = "3.7.0"
+WORKBENCH_VERSION = "3.7.1"
 
 
 def _safe_int(raw: Any, default: int = 0) -> int:
@@ -296,7 +296,7 @@ function downloadJson(filename, obj) {{
   const lossDelta = Number(v.loss_delta ?? ((v.patched_loss || 0) - (v.base_loss || 0)));
   const kpis = [
     ["Composite Loss", (v.patched_loss ?? 0).toFixed(4), "Base " + (v.base_loss ?? 0).toFixed(4) + " (" + (lossDelta >= 0 ? "+" : "") + lossDelta.toFixed(4) + ")"],
-    ["Residual Exploit", ((pat.exploitability || 0) * 100).toFixed(1) + "%", "Base " + ((base.exploitability || 0) * 100).toFixed(1) + "% | " + (pat.red_team_status || "N/A")],
+    ["Empirical Exploit (BR LB)", ((pat.exploitability || 0) * 100).toFixed(1) + "%", "Base " + ((base.exploitability || 0) * 100).toFixed(1) + "% | " + (pat.red_team_status || "N/A")],
     ["Cross-Ver Causal Δ", cv.games > 0 ? ((cv.causal_delta || 0) * 100 >= 0 ? "+" : "") + ((cv.causal_delta || 0) * 100).toFixed(1) + "%" : "N/A",
       cv.games > 0 ? ((cv.br_wr || 0.5) * 100).toFixed(1) + "% vs " + ((cv.base_wr || 0.5) * 100).toFixed(1) + "% (z=" + (cv.diff_z || 0).toFixed(2) + ")" : "No cross-version games"],
     ["Meta Entropy", (pat.norm_entropy || 0).toFixed(3), "Base " + (base.norm_entropy || 0).toFixed(3)],

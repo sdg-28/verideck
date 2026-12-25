@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.6.0 Automated GitHub PR Balance Audit Comment & Step Summary Generator.
+VeriDeck v3.7.1 Automated GitHub PR Balance Audit Comment & Step Summary Generator.
 
 Converts any VeriDeck `patch_verify` JSON report (from C++20 `verideck_cli --verify-patch`
 or cross-language `python/external_sim_bridge.py`) + optional Pareto frontier JSON into a
@@ -30,7 +30,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-PR_COMMENT_VERSION = "3.7.0"
+PR_COMMENT_VERSION = "3.7.1"
 
 
 def _md_escape(text: Any) -> str:
@@ -132,7 +132,7 @@ def render_pr_markdown(
         "| :--- | ---: | ---: | ---: |",
         f"| Composite Balance Loss | `{base_loss:.4f}` | `{patched_loss:.4f}` | `{loss_delta:+.4f}` |",
         f"| First-Player WR | `{b_p0:.1f}%` | `{p_p0:.1f}%` | `{p_p0 - b_p0:+.1f}%` |",
-        f"| Empirical Exploitability (BR Lower Bound) | `{b_exp:.1f}%` | `{p_exp:.1f}%` | `{p_exp - b_exp:+.1f}%` |",
+        f"| Empirical Exploitability (Finite-Budget BR Lower Bound) | `{b_exp:.1f}%` | `{p_exp:.1f}%` | `{p_exp - b_exp:+.1f}%` |",
         f"| Red-Team PSRO Status | `{b_rt}` | `{p_rt}` | — |",
         f"| Meta Diversity (Norm Entropy) | `{b_ent:.3f}` | `{p_ent:.3f}` | `{p_ent - b_ent:+.3f}` |",
         f"| Fast OTK Rate | `{b_otk:.1f}%` | `{p_otk:.1f}%` | `{p_otk - b_otk:+.1f}%` |",
@@ -140,6 +140,28 @@ def render_pr_markdown(
         f"| Infinite Loops | `{b_loops}` | `{p_loops}` | `{p_loops - b_loops:+d}` |",
         "",
     ]
+
+    sb = verify_data.get("search_budget") or {}
+    if sb:
+        budget_parts: List[str] = []
+        if "pop_size" in sb:
+            budget_parts.append(f"pop={sb['pop_size']}×{sb.get('generations', '?')}g")
+        if "games" in sb:
+            budget_parts.append(f"games={sb['games']}")
+        if "ismcts_iters" in sb:
+            budget_parts.append(f"IS-MCTS={sb['ismcts_iters']} iters")
+        if "psro_rounds" in sb:
+            budget_parts.append(f"PSRO={sb['psro_rounds']} rounds")
+        ho_g = sb.get("holdout_games", sb.get("red_team_holdout_games"))
+        if ho_g is not None:
+            budget_parts.append(f"Hold-out={ho_g}g")
+        if sb.get("cross_version_games"):
+            budget_parts.append(f"Cross-Ver={sb['cross_version_games']}g")
+        lines.append(
+            f"> **Search Budget**: `{' | '.join(budget_parts)}` — "
+            f"_Empirical exploitability is a finite-budget Best-Response lower bound; `0.0%` does not prove zero theoretical exploitability._"
+        )
+        lines.append("")
 
     # 2. Modified Cards Table (when present)
     mod_cards = verify_data.get("modified_cards") or []
@@ -223,6 +245,34 @@ def render_pr_markdown(
             lines.append(f"| {idx} | `{ec:.2f}` | `{hl:.4f}` | `{hd:+.4f}` | `{he:.1f}%` | {lbl} |")
         lines.append("")
 
+    # 5. Optional Designer Gameplay-Identity & Preservation Audit (from external_auto_balance.py)
+    if isinstance(pareto_data, dict) and (
+        "mechanic_preservation_score" in pareto_data or "parameter_delta_budget" in pareto_data
+    ):
+        mps = float(pareto_data.get("mechanic_preservation_score", 0.0))
+        gld = float(pareto_data.get("game_length_delta", 0.0))
+        sed = float(pareto_data.get("strategy_entropy_delta", 0.0))
+        dc = pareto_data.get("designer_constraints") or {}
+        lines += [
+            "### Designer Gameplay-Identity & Preservation Audit",
+            "",
+            f"- **Mechanic Preservation Score**: `{mps:.3f}` (1.000 = untouched) | **Game Length Δ**: `{gld:+.2f}T` | **Strategy Entropy Δ**: `{sed:+.4f}` | **Constraints Satisfied**: `{'YES' if dc.get('all_constraints_satisfied', True) else 'NO'}`",
+            "",
+        ]
+        pdb = pareto_data.get("parameter_delta_budget") or {}
+        if pdb:
+            lines += [
+                "| Parameter | Base | Recommended | |Δ| | Relative Span | Within Budget |",
+                "| :--- | ---: | ---: | ---: | ---: | :---: |",
+            ]
+            for pname, pinfo in pdb.items():
+                lines.append(
+                    f"| `{_md_escape(pname)}` | `{pinfo.get('base')}` | `{pinfo.get('recommended')}` | "
+                    f"`{float(pinfo.get('abs_delta', 0.0)):.4f}` | `{float(pinfo.get('rel_range_frac', 0.0))*100:.1f}%` | "
+                    f"{'✅' if pinfo.get('within_budget', True) else '❌'} |"
+                )
+            lines.append("")
+
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -233,6 +283,10 @@ def _run_self_test() -> int:
         "patch_file": "sniper_chrono_bug",
         "seed": 36001,
         "seed_str": "36001",
+        "search_budget": {
+            "pop_size": 16, "generations": 5, "psro_rounds": 2,
+            "holdout_games": 32, "cross_version_games": 48,
+        },
         "gate_passed": False,
         "gate_reasons": [
             "Cross-Version Meta Break detected: 100.0% WR vs 0.0% base (+100.0% causal, z=10.00)"
@@ -265,12 +319,22 @@ def _run_self_test() -> int:
         },
     }
     sample_pareto = {
+        "mechanic_preservation_score": 0.782,
+        "game_length_delta": 0.45,
+        "strategy_entropy_delta": 0.12,
+        "designer_constraints": {"all_constraints_satisfied": True},
+        "parameter_delta_budget": {
+            "sniper_chrono_mult": {"base": 2.35, "recommended": 1.20, "abs_delta": 1.15, "rel_range_frac": 0.7667, "within_budget": True}
+        },
         "pareto_frontier": [
             {"label": "sniper_chrono_mult=1.20", "edit_cost": 1.27, "holdout_patched_loss": 0.1850, "holdout_loss_delta": -0.8437, "holdout_exploitability": 0.031},
-        ]
+        ],
     }
     md = render_pr_markdown(sample_verify, sample_pareto)
     assert "Balance Regression Gate — **FAIL**" in md
+    assert "Empirical Exploitability (Finite-Budget BR Lower Bound)" in md
+    assert "**Search Budget**" in md
+    assert "Designer Gameplay-Identity & Preservation Audit" in md
     assert "Counterfactual Twin Witness [CAUSAL FLIP]" in md
     assert "7642020984370319485" in md
     assert "Railgun\\|Sniper" in md  # table pipe properly escaped
