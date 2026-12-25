@@ -1,4 +1,4 @@
-# VeriDeck v3.7.0 — Automated Balance Regression Testing for Competitive Games
+# VeriDeck v3.7.1 — Automated Balance Regression Testing for Competitive Games
 
 **面向对抗类游戏的自动化平衡回归测试基础设施（C++20 + Python）：在 CI 阶段通过多样化策略搜索（MAP-Elites）与红队反制（Best-Response PSRO）主动发现失衡组合、录制可复现反例见证并阻止失衡补丁合并。**
 
@@ -19,6 +19,11 @@
 | **任意外部战斗模拟器** (`python/external_sim_bridge.py`) | **零 DSL 桥接 + 自动调平** | 支持 Python `ExternalGameAdapter`、跨语言 `SubprocessSimAdapter` / 多进程持久池 **`SubprocessSimPool`**（零胶水 CLI `exit 0/2` + `1w == Nw` 含双生见证比特级一致）、**双生反事实见证回放**、GitHub PR 审计报告 (`pr_comment.py`) 与通用连续/离散多目标自动调平 (`external_auto_balance.py`) |
 | **五子棋 / 连珠** (`--engine gomoku`) | **原生引擎适配** | 基于 `TwoPlayerGame` / `HasRolloutPolicy` 概念，支持 Renju/Swap1/Pro 与规则参数扫描 |
 | **外部 PvP / MOBA / LoCM 遥测** | **统计审计接入** | 通过 `verideck.telemetry.v1` / CSV 导入，提供 BT-MM、座位均衡 EB、$\alpha$-Rank、BH-FDR 与离线 SVG 报告 |
+
+> **边界与局限声明（Honest Scope & Limitations）**：
+> 1. **经验可利用度是有限预算下界**：报告中的 `Empirical Exploitability (Finite-Budget BR Lower Bound)` 取决于具体的搜索种群、代数、PSRO 轮数、MCTS 迭代次数与 Hold-out 局数（详见 JSON/PR 报告中的 `search_budget` 字段）；`0.0%` 仅表示在给定预算内未搜出显著克制策略，**不等同于博弈论意义下证明零可利用度**。
+> 2. **辅助回归门禁，不替代真人试玩与策划判断**：自动调平仅在显式策划约束（`--max-param-delta-frac`、`--max-turn-delta`、改动成本与 `mechanic_preservation_score` 审计）下生成候选补丁，无法直接衡量趣味性、打击感与长期玩家心理。
+> 3. **真实商业泛化边界**：内置 9 套规则原型、C++20 竞技场、LoCM-1.2 与盲测 `TaxLedger` 均为可控研究/工程基准（辅以 FIDE 2020–2024 168 盘真实公开锦标赛数据验证统计估计核）；面向真实商业线上游戏的泛化能力仍需接入项目方自己的生产战斗服、历史版本补丁与真实玩家卡组分布。
 
 ## 核心特性
 
@@ -72,10 +77,14 @@
    - **120 场多种子配对门禁消融基准 (`benchmarks/run_gate_ablation_bench.py`)**：跨 5 组独立随机种子 × 6 类双引擎场景（C++20 竞技场 + LoCM-1.2）对 4 组门禁变体做同快照精确配对消融（`49.01s`）：去掉跨版本门禁的 `V0_IntraOnly` 召回暴跌至 **`7/20 (35.0%)`**（`cpp_synergy 1/5`、`locm_item 1/5`、`locm_burn 0/5`），而 **`V3_VeriDeck_Full`（非镜像 + 合取选冠 + MAP-Elites 全归档）** 达 **`19/20 (95.0%)` Recall `[76.4%, 99.1%]`、`0/10 (0.0%)` FPR**（`locm_burn` 从 `3/5` 升至 `5/5`，详见 `benchmarks/GATE_ABLATION_REPORT.md`）。
    - **C++20 5D 竞技场 + RBF 代理辅助高维自动调平 + 工作台 Panel 05 一键修复**：`arena_server.cpp` 扩展至 5 维平衡旋钮；`external_auto_balance.py` 引入零依赖高斯 `RbfSurrogate`（LCB 预筛 64 虚拟候选），2D 自测将终态 Loss 压降至 **`0.4263` (`-2.9137`, `Exploit=0.0%`, `2` Pareto 点)**，3D 自测 `30.23s` 内将三参数漏洞修复至 **`P0=50.0%`、Loss `2.8850 → 0.2416 (-2.6434)`、`CI Gate=PASS`**；`workbench.py` Panel 05 新增白名单 `POST /api/external_autobalance` 一键修复闭环。
    - **开源基础设施封装 + 多语言 SDK + 3 场全链路实战演练**：新增 `pyproject.toml`、统一 CLI `python/verideck_cli.py`（`verideck gate|autobalance|pr-comment|analyze|workbench|table|drill`）、防 Shell 注入的可复用 GitHub Composite Action `action.yml` 与 4 语言 JSON-Stdio 模板（`examples/sdk_templates/{node_stdio_server.mjs,UnityHeadlessServer.cs,rust_stdio_server.rs,go_stdio_server.go}`）；`benchmarks/run_live_combat_drill.py` 实测 **3/3 场端到端实战演练全绿（`78.11s`）**，覆盖 CCG 策划 CSV 事故闭环、C++20 5D 三漏洞 RBF 自动修复与 LoCM-1.2 + **实机 Node.js ES-Module 战斗服**（`workers=4`, `1w==4w` 100% 比特级一致、`CAUSAL FLIP` 精准阻断，详见 `benchmarks/LIVE_COMBAT_DRILL_REPORT.md`）。
+15. **v3.7.1 外部审查加固（Git 追溯 + 7 子系统 CTest + 策划玩法保留约束 + 预算透明披露 + 盲测泛化基准）**：
+   - **Git 版本基线与全仓版本对齐**：建立 `v3.7.0 -> v3.7.1` 完整 Git 提交与标签历史，统一 C++/Python/CMake/Action/SDK 模板版本号至 `3.7.1`；将单体 CTest 拆分为 **7 个独立子系统 CTest**（`verideck_dsl_tests`、`verideck_core_engine_tests`、`verideck_mcts_tests`、`verideck_evolution_redteam_tests`、`verideck_patch_gate_tests`、独立 **`verideck_cache_fingerprint_tests`** 与 `verideck_stats_and_capi_tests`，覆盖全部 53 组单元测试）。
+   - **策划玩法身份保留约束与 `search_budget` 披露**：`external_auto_balance.py` 新增 `--max-param-delta-frac`（单参数相对变动上限）与 `--max-turn-delta`（对局时长漂移上限），并在补丁 JSON 与 `pr_comment.py` 中输出 `parameter_delta_budget`、`mechanic_preservation_score`、`game_length_delta`、`strategy_entropy_delta` 与 `designer_constraints`；C++ `main.cpp` 与 Python `external_sim_bridge.py` / `pr_comment.py` / `analyze_report.py` 统一输出 `search_budget` 并明确标注 `Empirical Exploitability (Finite-Budget BR Lower Bound)`。
+   - **未见机制零调参盲测基准 (`benchmarks/run_blind_generalization_bench.py`)**：在完全独立、未用于校准门禁阈值的经济税收对战原型 `TaxLedger`（3,003 套构筑，对称三阵营循环克制）上以原封不动默认 `GateThresholds()` 实测 24 场盲测（详见 `benchmarks/BLIND_GENERALIZATION_REPORT.md`）：`fast_ci (18×5)` Recall `6/9 (66.7%)` / FPR `0/3 (0.0%)`（实证小预算对 2.2% 零梯度三件套针尖漏洞的检出下界），`thorough_ci (32×8)` Recall **`9/9 (100.0%)`** / FPR **`0/3 (0.0%)`**。
 
 ## 快速开始
 
-### 1. 编译 C++ 引擎（含 `verideck_capi` 动态库）并运行 53 组 Release 单元测试
+### 1. 编译 C++ 引擎（含 `verideck_capi` 动态库）并运行 7 个子系统 CTest（53 组 Release 单元测试）
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

@@ -1,5 +1,5 @@
 name: "VeriDeck Balance Regression Gate"
-description: "Run VeriDeck v3.7.0 Automated Balance Regression Testing (MAP-Elites + Red-Team PSRO + Non-Mirror CRN Counterfactual Gate + Twin Witness + PR Audit Markdown)"
+description: "Run VeriDeck v3.7.1 Automated Balance Regression Testing (MAP-Elites + Red-Team PSRO + Non-Mirror CRN Counterfactual Gate + Twin Witness + PR Audit Markdown)"
 branding:
   icon: "shield"
   color: "orange"

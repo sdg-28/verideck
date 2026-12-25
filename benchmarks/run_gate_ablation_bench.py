@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.7.0 Multi-Seed Gate Calibration & Component Ablation Benchmark.
+VeriDeck v3.7.1 Multi-Seed Gate Calibration & Component Ablation Benchmark.
 
 Empirically measures Recall, False Positive Rate (with 95% Wilson CI), and per-bug-class
 detection power across multiple independent random seeds and 6 heterogeneous scenarios
@@ -10,7 +10,7 @@ ablation variants on identical (baseline, patched) MAP-Elites + PSRO snapshots:
   1. V0_IntraOnly      : Intra-version Red-Team PSRO + CRN seat/OTK/entropy only (NO Cross-Version)
   2. V1_CV_Mirror      : + Cross-Version Counterfactual, but self-mirror opponents allowed
   3. V2_CV_DiffOnly    : + Non-mirror conditioning, but Stage-2a sorts by raw `diff` only & ignores MAP-Elites archive
-  4. V3_VeriDeck_Full  : Full v3.7.0 Gate (Non-Mirror + Conjunction min(wr-0.5, diff) + Full MAP-Elites Archive)
+  4. V3_VeriDeck_Full  : Full v3.7.1 Gate (Non-Mirror + Conjunction min(wr-0.5, diff) + Full MAP-Elites Archive)
 
 Outputs `benchmarks/GATE_ABLATION_REPORT.md` (Markdown + publication-ready LaTeX table).
 """
@@ -105,14 +105,14 @@ VARIANTS: List[Tuple[str, str, esb.GateAblationConfig]] = [
     ),
     (
         "V3_VeriDeck_Full",
-        "VeriDeck v3.7.0 Full Gate (Non-Mirror + Conjunction + Archive)",
+        "VeriDeck v3.7.1 Full Gate (Non-Mirror + Conjunction + Archive)",
         esb.GateAblationConfig(enable_cross_version=True, enable_non_mirror=True, use_conjunction_stage2a=True, screen_map_elites_archive=True),
     ),
 ]
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v3.7.0 Multi-Seed Gate Calibration & Component Ablation Benchmark")
+    ap = argparse.ArgumentParser(description="VeriDeck v3.7.1 Multi-Seed Gate Calibration & Component Ablation Benchmark")
     ap.add_argument("--seeds", type=int, default=5, help="Number of independent random seeds per scenario")
     ap.add_argument("--base-seed", type=int, default=37100)
     ap.add_argument("--workers", type=int, default=4)
@@ -130,7 +130,7 @@ def main() -> int:
     }
 
     t0 = time.perf_counter()
-    print(f"[GateAblation v3.7.0] Running {len(scenarios)} scenarios × {n_seeds} seeds × {len(VARIANTS)} paired variants (workers={workers})...")
+    print(f"[GateAblation v3.7.1] Running {len(scenarios)} scenarios × {n_seeds} seeds × {len(VARIANTS)} paired variants (workers={workers})...")
 
     for sc in scenarios:
         with esb.SubprocessSimPool(sc.base_cmd, num_workers=workers) as base_sim, \
@@ -193,7 +193,7 @@ def main() -> int:
         })
 
     md: List[str] = [
-        "# VeriDeck v3.7.0 Multi-Seed Gate Calibration & Component Ablation Report",
+        "# VeriDeck v3.7.1 Multi-Seed Gate Calibration & Component Ablation Report",
         "",
         f"- **Design**: Strictly paired CRN ablation across **{n_seeds} independent random seeds** × **{len(scenarios)} scenarios** (`{len(bug_sids)}` planted bugs + `{len(ctrl_sids)}` clean controls = `{len(scenarios)*n_seeds}` runs per variant, **`{len(scenarios)*n_seeds*len(VARIANTS)}` total gate evaluations** in `{elapsed_s:.2f}s`, `workers={workers}`).",
         "- **Engines Tested**: Compiled standalone C++20 2D Tactical Arena (`verideck_cpp_arena_demo`) + Two-Lane LoCM-1.2 Headless Card Server (`examples/locm_stdio_server.py`).",

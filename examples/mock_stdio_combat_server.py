@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.3.0 Example: Cross-Language JSON-Stdio External Combat Server & Bridge Demo.
+VeriDeck v3.7.1 Example: Cross-Language JSON-Stdio External Combat Server & Bridge Demo.
 
 Demonstrates how ANY external headless combat binary (Unity/C#, Unreal/C++,
 Rust, Go, Java, Node, etc.) integrates with VeriDeck's MAP-Elites + Red-Team
@@ -235,7 +235,7 @@ def run_self_test(seed: int, out_json: str | None) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v3.3.0 JSON-Stdio External Combat Server & Self-Test")
+    ap = argparse.ArgumentParser(description="VeriDeck v3.7.1 JSON-Stdio External Combat Server & Self-Test")
     ap.add_argument("--serve", action="store_true", help="Run as persistent JSON-Lines stdin/stdout combat server")
     ap.add_argument("--self-test", action="store_true", help="Run end-to-end SubprocessSimAdapter gate test")
     ap.add_argument("--label", default="StdioCombat_v1.0")

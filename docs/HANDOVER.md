@@ -1,6 +1,6 @@
 # VeriDeck 项目全流程与交接文档 (Handover Guide)
 
-**版本状态**：v3.7.0（**科研消融实证 + RBF 代理高维调平 + 开源 CI/多语言封装 + 3/3 端到端实战演练全绿封版**：(1) **120 场多种子配对门禁消融基准**（`benchmarks/run_gate_ablation_bench.py` → `GATE_ABLATION_REPORT.md`）：5 种子 × 6 场景 × 4 变体实测 `V3_VeriDeck_Full` Recall **`19/20 (95.0%)` `[76.4%, 99.1%]`** / FPR **`0/10 (0.0%)`**，对比去掉跨版本门禁的 `V0_IntraOnly` 召回暴跌至 **`7/20 (35.0%)`**；(2) **C++20 5D 竞技场 + 零依赖 `RbfSurrogate` 代理辅助调平 + 工作台 Panel 05 一键修复**：2D 终态 Loss **`3.3400 -> 0.4263 (-2.9137)`**（`Exploit=0.0%`），3D 终态 Loss **`2.8850 -> 0.2416 (-2.6434)`**（`P0=50.0%`, `Gate=PASS`, `30.23s`）；(3) **开源封装与多语言生态**：新增 `pyproject.toml`、统一 `verideck` CLI（`python/verideck_cli.py`）、防注入 `action.yml` 与 Node.js/C#/Rust/Go 4 语言 JSON-Stdio 模板；(4) **3/3 场全链路实战演练通过**（`benchmarks/run_live_combat_drill.py` → `LIVE_COMBAT_DRILL_REPORT.md`, `78.11s`），实机贯通 C++20 CCG、C++20 5D、Python LoCM-1.2 与 Node.js ES-Module 战斗服；原生 PowerShell 零 MinGW PATH 下 53/53 C++ 单测 + 26/26 Python 脚本全绿）  
+**版本状态**：v3.7.1（**外部审计全项加固封版**：基于 Git 基线 `v3.7.0` 完整记录提交历史；单体 CTest 拆分为 **7 个子系统 CTest（含独立 `verideck_cache_fingerprint_tests`，7/7 PASS，覆盖全部 53 组 Release 单测）**；`external_auto_balance.py` 补齐 `--max-param-delta-frac` / `--max-turn-delta` 与 5 项玩法保留审计字段（`parameter_delta_budget`、`mechanic_preservation_score`、`game_length_delta`、`strategy_entropy_delta`、`designer_constraints`）并联动 `pr_comment.py`；C++/Python 全链路统一输出 `search_budget` 并明确标注 `Empirical Exploitability (Finite-Budget BR Lower Bound)`；全仓版本号统一对齐 `3.7.1`；新增未见经济税收品类盲测 `benchmarks/run_blind_generalization_bench.py`（默认零调参 `fast_ci` `6/9` Recall / `0/3` FPR，`thorough_ci` **`9/9 (100.0%)`** Recall / **`0/3 (0.0%)`** FPR）；`README.md` 补齐诚实局限声明）  
 **本地路径**：`D:\Workspace\VeriDeck`  
 **更新日期**：2026-12-25
 
@@ -36,15 +36,18 @@ VeriDeck 是一套面向**双人构筑回合制卡牌游戏**（炉石传说、�
 | v3.5.0 多进程外部桥接池 + 零胶水 CI CLI + 3 届 168 盘 FIDE 真实基准 + 工作台外部引擎门禁面板 | (1) `external_sim_bridge.py` 新增整代批量 `simulate_batch`、多进程持久管道池 `SubprocessSimPool` 与零胶水 CLI（`4w vs 1w` 加速 **`3.33×`** 且 100% 比特级一致）；C++ `patch.cpp` 与 Python 同步升级 Cross-Version Stage-2a 合取目标 `min(wr - 0.5, diff)` + 非镜像条件分布 + 全 MAP-Elites 归档筛选（LoCM-1.2 3 种子 × 4 场景 **12/12 全绿**）；(2) `CMakeLists.txt` 升级至 `3.5.0` 并自动 co-locate 同架构 `libwinpthread-1.dll`，原生 PowerShell 零 MinGW PATH 全栈直跑；(3) 3 届 168 盘 FIDE 真实基准（`N_test=84`）实测 `SeatEB Brier 0.1294` vs `RawH2H 0.2113`（95% CI `[-0.1309, -0.0364]` 强显著）；(4) `python/workbench.py` 新增 Panel 05 外部 JSON-Stdio 门禁与 `--no-cli` 模式，双模式 `--self-test` 全绿；全仓版本统一 `3.5.0` | 已完成（全栈实机封版全绿） |
 | v3.6.0 双生反事实见证 + GitHub PR 审计机器人 + 通用外部引擎 2D 自动调平 | (1) C++20 `patch.{hpp,cpp}`/`main.cpp` 与 Python `external_sim_bridge.py` 同步对齐非镜像跨版本对手分布并录制**同种子双生反事实见证 (`cross_version.witness`)**，全链路渲染至 `analyze_report.py` HTML 04 节、`workbench.py` Panel 03/05 与离线 `workbench_generator.py`，新增第 53 组单测；(2) 新增零依赖 GitHub PR 平衡审计生成器 `python/pr_comment.py`（支持 `$GITHUB_STEP_SUMMARY` 与折叠双生 `CAUSAL FLIP` 见证）并接入 `external_sim_bridge.py --out-pr-md` 与 CI；(3) 新增通用外部引擎多目标自动调平器 `python/external_auto_balance.py`（基线缓存 `cached_base` + LHS + 指标解耦交叉 + CMA 混合模因 ES + 3 种子防过拟合），实测 `19.78s` 联合修复双漏洞 C++20 竞技场至 `Gate=PASS`、`Loss -2.6548`；自我对抗性审查修复 8 处边界缺陷并全栈原生 PowerShell 封版全绿 | 已完成（全栈实机封版全绿） |
 | v3.7.0 多种子消融实证 + RBF 代理高维调平 + 开源 CI 封装 + 3/3 端到端实战演练 | (1) 规划文档 `docs/ROADMAP_V37.md` 与 `benchmarks/run_gate_ablation_bench.py`（120 场配对消融：Full Gate Recall `95.0%` / FPR `0.0%` vs `IntraOnly` `35.0%`）；(2) `arena_server.cpp` 扩至 5D、`external_auto_balance.py` 新增零依赖 `RbfSurrogate`（2D `-2.9137` / `Exploit=0%`、3D `-2.6434` / `P0=50.0%`）、`workbench.py` Panel 05 新增白名单一键自动修复；(3) 新增 `pyproject.toml`、`python/verideck_cli.py`、防注入 `action.yml` 与 Node/C#/Rust/Go 4 语言模板；(4) `benchmarks/run_live_combat_drill.py` 3/3 实战演练全绿（`78.11s`，含实机 Node.js 100% `1w==4w` 一致与 `CAUSAL FLIP` 拦截） | 已完成（全栈实机封版全绿） |
+| v3.7.1 外部审查加固（Git 追溯 + 7 子系统 CTest + 玩法保留约束 + 预算披露 + 盲测泛化） | (1) 建立 Git 仓库与 `v3.7.0` 基线标签，全仓版本统一至 `3.7.1`；(2) `CMakeLists.txt` + `test_verideck.cpp --suite` 拆分为 7 个独立子系统 CTest（含 `verideck_cache_fingerprint_tests`，7/7 PASS）；(3) `external_auto_balance.py` 新增 `--max-param-delta-frac` / `--max-turn-delta` 与 5 项玩法保留审计字段并渲染至 `pr_comment.py`；(4) C++/Python 全链路输出 `search_budget` 并明确标定 `Empirical Exploitability (Finite-Budget BR Lower Bound)`；(5) 新增未见 `TaxLedger` 经济税收盲测（`thorough_ci` `9/9` Recall / `0/3` FPR，`fast_ci` `6/9` Recall / `0/3` FPR）并补齐 `README.md` 诚实边界声明 | 已完成（Git 封版全绿） |
 
 ## 2. 目录结构与代码资产清单
 
 ```text
 D:\Workspace\VeriDeck\
-├── .github/workflows/verideck-ci.yml    # v3.5.0 GitHub Actions 双平台 CI（构建、CTest、C-ABI、数值表、3 届 168 盘公开赛、C++20/LoCM 多进程池与零胶水 CLI 确定性校验、实时/离线双工作台）
-├── CMakeLists.txt                       # C++20 构建配置 (VERSION 3.5.0，含 MinGW 静态运行时链接、verideck_capi 与独立 verideck_cpp_arena_demo)
-├── README.md                            # 项目主页说明、能力支持矩阵与 v3.5.0 全流程用法
+├── .github/workflows/verideck-ci.yml    # v3.7.1 GitHub Actions 双平台 CI（构建、7 子系统 CTest、C-ABI、数值表、3 届 168 盘公开赛、消融/盲测/实战演练、双工作台）
+├── CMakeLists.txt                       # C++20 构建配置 (VERSION 3.7.1，含 MinGW 静态运行时链接、7 个子系统 CTest、verideck_capi 与独立 verideck_cpp_arena_demo)
+├── README.md                            # 项目主页说明、能力支持矩阵、诚实边界声明与 v3.7.1 全流程用法
 ├── benchmarks/
+│   ├── run_blind_generalization_bench.py # v3.7.1 未见品类 TaxLedger 经济税收零调参盲测基准（fast_ci vs thorough_ci）
+│   ├── BLIND_GENERALIZATION_REPORT.md   # TaxLedger 盲测泛化报告（含有限预算下界实证）
 │   ├── regression_cases/                # v3.1.0 植入失衡回归基线（loop_base.card, hidden_combo_base.card）
 │   ├── run_locm_case_study.py           # v3.5.0 双分路 LoCM-1.2 4 场景外部跨进程案例基准（SubprocessSimPool --workers）
 │   ├── run_regression_bench.py          # v3.4.0 8 场景植入失衡回归基准（含 Cross-Version 归因与 baseline_cache_hit 断言）
@@ -87,7 +90,7 @@ D:\Workspace\VeriDeck\
 │   │   ├── dsl_parser.cpp / engine.cpp / ismcts.cpp / evolution.cpp / patch.cpp / c_api.cpp
 │   │   └── main.cpp                     # 双引擎 CLI：含 --benchmark-mcts、--ablate-mcts、--verify-patch、--weights 等全模式
 │   └── tests/
-│       └── test_verideck.cpp            # 52 组 Release 安全单元测试（VERIDECK_CHECK 宏，含 James-Stein EB 单测）
+│       └── test_verideck.cpp            # 53 组 Release 安全单元测试（按 --suite 拆为 7 个独立 CTest，含独立缓存指纹测试）
 ├── rules/                               # core_duel / spell_combo + 9 款热门卡牌规则原型（含游戏王极速/宝可梦/漫威终极逆转）
 ├── examples/                            # MOBA/LoCM 样例、cpp_stdio_arena/、run_cpp_stdio_gate.py、locm_stdio_server.py、mock_stdio_combat_server.py 与 fide_candidates_{2020,2022,2024}.csv
 └── python/

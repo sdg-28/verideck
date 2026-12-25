@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.4.0 多目标 Pareto 自动数值平衡器 (Multi-Objective Pareto Auto-Balancer)
+VeriDeck v3.7.1 多目标 Pareto 自动数值平衡器 (Multi-Objective Pareto Auto-Balancer)
 
 采用严格防过拟合的三阶段闭环，并显式输出 (Balance Loss × Edit Cost) 非支配 Pareto 前沿：
   Step 1 (Train Seed): 诊断基线最失衡 Top-K 单卡 + 先手偏差全局规则候选（传入 --seed）。
@@ -205,7 +205,7 @@ def write_patch_json(path: Path, cards: list[dict], rules: dict[str, int], meta:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="VeriDeck v3.4.0 多目标 Pareto 自动数值平衡器（Loss × Edit Cost 前沿 + 独立 Hold-out 复验 + 交互式工作台）")
+    parser = argparse.ArgumentParser(description="VeriDeck v3.7.1 多目标 Pareto 自动数值平衡器（Loss × Edit Cost 前沿 + 独立 Hold-out 复验 + 交互式工作台）")
     parser.add_argument("--cli", required=True, help="verideck_cli 可执行文件路径")
     parser.add_argument("--rules", required=True, help="待调平的 .card 规则文件路径")
     parser.add_argument("--out-patch", default="recommended_patch.json", help="推荐补丁 JSON 输出路径")

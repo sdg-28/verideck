@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.4.0 Real-Genre External Case Study: Two-Lane LoCM-1.2 Headless Combat Server.
+VeriDeck v3.7.1 Real-Genre External Case Study: Two-Lane LoCM-1.2 Headless Combat Server.
 
 Implements a deterministic, two-lane tactical card battler inspired by Legends of
 Code and Magic (LoCM 1.2 — IEEE CoG / CodinGame Strategy Card Game AI benchmark):
@@ -470,7 +470,7 @@ def run_self_test(out_json: str | None) -> int:
     )
     th = GateThresholds()
 
-    print("=== VeriDeck v3.4.0 Real-Genre Case Study: Two-Lane LoCM-1.2 via JSON-Stdio ===")
+    print("=== VeriDeck v3.7.1 Real-Genre Case Study: Two-Lane LoCM-1.2 via JSON-Stdio ===")
 
     with SubprocessSimAdapter([sys.executable, script, "--serve", "--variant", "baseline"]) as base_sim, \
          SubprocessSimAdapter([sys.executable, script, "--serve", "--variant", "clean_patch"]) as clean_sim:
@@ -505,7 +505,7 @@ def run_self_test(out_json: str | None) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v3.4.0 Two-Lane LoCM-1.2 External Combat Server & Case Study")
+    ap = argparse.ArgumentParser(description="VeriDeck v3.7.1 Two-Lane LoCM-1.2 External Combat Server & Case Study")
     ap.add_argument("--serve", action="store_true", help="Run as persistent JSON-Lines stdin/stdout server")
     ap.add_argument("--variant", choices=["baseline", "clean_patch", "broken_item", "broken_guard", "broken_burn"], default="baseline")
     ap.add_argument("--self-test", action="store_true", help="Run end-to-end Clean PASS + Broken FAIL case study")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VeriDeck v3.4.0: Bidirectional Balance Table (CSV/TSV) <-> patch.json Mapper.
+"""VeriDeck v3.7.1: Bidirectional Balance Table (CSV/TSV) <-> patch.json Mapper.
 
 Bridges game-designer balance spreadsheets (Excel/Sheets CSV or TSV exports)
 directly into VeriDeck's strict `patch.json` format and applies auto-balanced

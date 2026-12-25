@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v2.4.1 外部对局 CSV/JSONL -> verideck.telemetry.v1 转换适配器
+VeriDeck v3.7.1 外部对局 CSV/JSONL -> verideck.telemetry.v1 转换适配器
 
 支持将第三方双人对战平台（如 Legends of Code and Magic / 天梯导出日志）的
 CSV 或 JSONL 对局记录无损转换为 VeriDeck 标准遥测格式，并直接对接 analyze_report.py。

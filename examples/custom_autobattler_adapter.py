@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.2.0 Example: Custom Auto-Battler Squad Simulator Adapter (Zero `.card` DSL).
+VeriDeck v3.7.1 Example: Custom Auto-Battler Squad Simulator Adapter (Zero `.card` DSL).
 
 Demonstrates plugging a completely non-card game (a 4v4 tactical auto-battler
 with 12 heroes, roles, mana-ultimates, and trait synergies) into VeriDeck's
@@ -207,7 +207,7 @@ class AutoBattlerAdapter(ExternalGameAdapter):
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v3.2.0 Custom Auto-Battler Adapter Demo")
+    ap = argparse.ArgumentParser(description="VeriDeck v3.7.1 Custom Auto-Battler Adapter Demo")
     ap.add_argument("--seed", type=int, default=32001)
     ap.add_argument("--out-json", default=None, help="Optional path to save broken-patch JSON report")
     args = ap.parse_args()

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v2.5.1 Cross-Rule Heuristic Auto-Distiller (Zero PyTorch, Pure SciPy).
+VeriDeck v3.7.1 Cross-Rule Heuristic Auto-Distiller (Zero PyTorch, Pure SciPy).
 
 Workflow:
   1. Run `verideck_cli --export-heuristic-data <csv>` to sample 12-dim symmetric
@@ -147,7 +147,7 @@ def fit_nonneg_logistic(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="VeriDeck v2.5 Cross-Rule Heuristic Auto-Distiller")
+    parser = argparse.ArgumentParser(description="VeriDeck v3.7.1 Cross-Rule Heuristic Auto-Distiller")
     parser.add_argument("--cli", default="build/verideck_cli", help="Path to verideck_cli binary")
     parser.add_argument("--rules", default="rules/core_duel.card", help="DSL ruleset file")
     parser.add_argument("--out", default="distilled_weights.json", help="Output weights JSON path")

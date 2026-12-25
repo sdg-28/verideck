@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.5.0 Cross-Language C++20 External Game Engine Integration Demo & Multi-Worker IPC Benchmark.
+VeriDeck v3.7.1 Cross-Language C++20 External Game Engine Integration Demo & Multi-Worker IPC Benchmark.
 
 Spawns the standalone compiled C++20 2D-lane tactical arena binary
 (`examples/cpp_stdio_arena/arena_server.cpp`, compiled with ZERO VeriDeck headers)
@@ -51,7 +51,7 @@ def find_arena_binary(explicit: str | None) -> Path:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v3.5.0 Cross-Language C++20 Arena Bridge Demo")
+    ap = argparse.ArgumentParser(description="VeriDeck v3.7.1 Cross-Language C++20 Arena Bridge Demo")
     ap.add_argument("--bin", default=None, help="Path to compiled verideck_cpp_arena_demo binary")
     ap.add_argument("--seed", type=int, default=34001)
     ap.add_argument("--workers", type=int, default=4, help="SubprocessSimPool worker count (>=1)")
