@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.7.1 Local Designer Web Workbench (Zero External Dependencies).
+VeriDeck v3.8.0 Local Designer Web Workbench (Zero External Dependencies).
 
 Pure Python stdlib (`http.server`) interactive UI for game designers:
   1. Browse any `.card` ruleset and edit card stats (cost/atk/hp) or global rules
@@ -41,7 +41,7 @@ import external_sim_bridge as esb  # noqa: E402
 import table_patch_mapper as tpm  # noqa: E402
 import workbench_generator as wg  # noqa: E402
 
-WORKBENCH_VERSION = "3.7.1"
+WORKBENCH_VERSION = "3.8.0"
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB request cap
 
 

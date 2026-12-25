@@ -2326,7 +2326,7 @@ void test_v26_ismcts_same_turn_subtree_reuse_and_isolation() {
 }
 
 void test_v30_c_api_lifecycle_and_determinism() {
-    VERIDECK_CHECK(std::string(vd_version()) == "3.7.1");
+    VERIDECK_CHECK(std::string(vd_version()) == "3.8.0");
 #ifdef VERIDECK_SOURCE_DIR
     const std::string root = std::string(VERIDECK_SOURCE_DIR);
 #else

@@ -1,4 +1,4 @@
-# VeriDeck v3.7.1 — Automated Balance Regression Testing for Competitive Games
+# VeriDeck v3.8.0 — Automated Balance Regression Testing for Competitive Games
 
 **面向对抗类游戏的自动化平衡回归测试基础设施（C++20 + Python）：在 CI 阶段通过多样化策略搜索（MAP-Elites）与红队反制（Best-Response PSRO）主动发现失衡组合、录制可复现反例见证并阻止失衡补丁合并。**
 
@@ -23,7 +23,7 @@
 > **边界与局限声明（Honest Scope & Limitations）**：
 > 1. **经验可利用度是有限预算下界**：报告中的 `Empirical Exploitability (Finite-Budget BR Lower Bound)` 取决于具体的搜索种群、代数、PSRO 轮数、MCTS 迭代次数与 Hold-out 局数（详见 JSON/PR 报告中的 `search_budget` 字段）；`0.0%` 仅表示在给定预算内未搜出显著克制策略，**不等同于博弈论意义下证明零可利用度**。
 > 2. **辅助回归门禁，不替代真人试玩与策划判断**：自动调平仅在显式策划约束（`--max-param-delta-frac`、`--max-turn-delta`、改动成本与 `mechanic_preservation_score` 审计）下生成候选补丁，无法直接衡量趣味性、打击感与长期玩家心理。
-> 3. **真实商业泛化边界**：内置 9 套规则原型、C++20 竞技场、LoCM-1.2 与盲测 `TaxLedger` 均为可控研究/工程基准（辅以 FIDE 2020–2024 168 盘真实公开锦标赛数据验证统计估计核）；面向真实商业线上游戏的泛化能力仍需接入项目方自己的生产战斗服、历史版本补丁与真实玩家卡组分布。
+> 3. **真实商业泛化边界**：内置 9 套规则原型、C++20 竞技场、LoCM-1.2 与跨 3 品类盲测集（`TaxLedger` / `HexDraft` / `BidCraft`）均为可控研究/工程基准（辅以 FIDE 2020–2024 168 盘真实公开锦标赛数据验证统计估计核）；面向真实商业线上游戏的泛化能力仍需接入项目方自己的生产战斗服、历史版本补丁与真实玩家卡组分布。
 
 ## 核心特性
 
@@ -81,6 +81,10 @@
    - **Git 版本基线与全仓版本对齐**：建立 `v3.7.0 -> v3.7.1` 完整 Git 提交与标签历史，统一 C++/Python/CMake/Action/SDK 模板版本号至 `3.7.1`；将单体 CTest 拆分为 **7 个独立子系统 CTest**（`verideck_dsl_tests`、`verideck_core_engine_tests`、`verideck_mcts_tests`、`verideck_evolution_redteam_tests`、`verideck_patch_gate_tests`、独立 **`verideck_cache_fingerprint_tests`** 与 `verideck_stats_and_capi_tests`，覆盖全部 53 组单元测试）。
    - **策划玩法身份保留约束与 `search_budget` 披露**：`external_auto_balance.py` 新增 `--max-param-delta-frac`（单参数相对变动上限）与 `--max-turn-delta`（对局时长漂移上限），并在补丁 JSON 与 `pr_comment.py` 中输出 `parameter_delta_budget`、`mechanic_preservation_score`、`game_length_delta`、`strategy_entropy_delta` 与 `designer_constraints`；C++ `main.cpp` 与 Python `external_sim_bridge.py` / `pr_comment.py` / `analyze_report.py` 统一输出 `search_budget` 并明确标注 `Empirical Exploitability (Finite-Budget BR Lower Bound)`。
    - **未见机制零调参盲测基准 (`benchmarks/run_blind_generalization_bench.py`)**：在完全独立、未用于校准门禁阈值的经济税收对战原型 `TaxLedger`（3,003 套构筑，对称三阵营循环克制）上以原封不动默认 `GateThresholds()` 实测 24 场盲测（详见 `benchmarks/BLIND_GENERALIZATION_REPORT.md`）：`fast_ci (18×5)` Recall `6/9 (66.7%)` / FPR `0/3 (0.0%)`（实证小预算对 2.2% 零梯度三件套针尖漏洞的检出下界），`thorough_ci (32×8)` Recall **`9/9 (100.0%)`** / FPR **`0/3 (0.0%)`**。
+16. **v3.8.0 跨品类 30 场景盲测 + 两阶段自适应 CI 升级 + 玩法保留驱动调平（详见 `docs/ROADMAP_V38_V40.md`）**：
+   - **5 档标准预算 + 两阶段自适应 CI 升级 (`python/external_sim_bridge.py`)**：标准化 `tiny` / `fast_ci` / `standard` / `thorough` / `research` 5 档预算，Stage 2a 新增低开销多样性针尖侦察（Cross-Version Diversity Needle Scout）与分层共享 CRN 对手调度（消除大候选池抽签噪声），并实现 `run_external_adaptive_gate`（`--budget-tier adaptive`：`fast_ci` 快筛，`PASS` 且触发不确定性信号时自动升级 `thorough`）；所有 `FAIL` 强制附带确定性可重放 `failure_witness`（覆盖率 **100%**）。
+   - **3 独立未见品类 30 场景零调参盲测与 5 档预算曲线 (`benchmarks/run_blind_suite_v38.py`)**：独立生成器以不透明编号 `BLIND_01..30` 隔离标签，跨 `TaxLedger`（经济税收）、`HexDraft`（4 职业战术小队）与 `BidCraft`（暗标拍卖吃墩）3 品类 × 10 场景（24 漏洞跨 8 类机制 + 6 良性对照）零调参实测（详见 `benchmarks/BLIND_SUITE_V38_REPORT.md`）：**`fast_ci` Recall `23/24 (95.8%)` / FPR `0/6 (0.0%)`（均耗 `0.45s`）**、**`adaptive` Recall `24/24 (100.0%)` / FPR `0/6 (0.0%)`（均耗 `0.65s`，仅 17% 升级，比 `thorough` 快 40%）**、**`thorough` Recall `23/24 (95.8%)` / FPR `0/6 (0.0%)`（均耗 `1.09s`）**，5 档曲线覆盖 `tiny (88.9%, 0.18s)` 至 `research (100.0%, 2.07s)`。
+   - **玩法保留驱动优化 + 机制策略与回滚守卫 (`python/external_auto_balance.py`, `python/pr_comment.py`)**：将 `mechanic_preservation_score` 直接纳入搜索目标与 3 维 `(Edit Cost × Balance Loss × Preservation)` Pareto 前沿，新增 `--min-preservation-score`、`--policy-json`（`forbidden_changes` 参数硬锁定 + `protected_mechanics` 机制不变量）与 `evaluate_patch_rollback_guard` 自动回滚拒绝机制。
 
 ## 快速开始
 

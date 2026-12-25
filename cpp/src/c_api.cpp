@@ -62,7 +62,7 @@ verideck::Action from_c_action(vd_action_t a) {
 extern "C" {
 
 VERIDECK_API const char* vd_version(void) {
-    return "3.7.1";
+    return "3.8.0";
 }
 
 VERIDECK_API const char* vd_last_error(void) {

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "verideck"
-version = "3.7.1"
+version = "3.8.0"
 description = "VeriDeck: Automated Balance Regression Testing & Multi-Objective Auto-Balancing for Competitive Games"
 readme = "README.md"
 requires-python = ">=3.10"
