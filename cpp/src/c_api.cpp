@@ -6,6 +6,7 @@
 #include "verideck/patch.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -62,7 +63,7 @@ verideck::Action from_c_action(vd_action_t a) {
 extern "C" {
 
 VERIDECK_API const char* vd_version(void) {
-    return "4.0.0";
+    return "4.1.0";
 }
 
 VERIDECK_API const char* vd_last_error(void) {
@@ -291,6 +292,9 @@ VERIDECK_API int32_t vd_engine_get_legal_actions(
     } catch (const std::exception& e) {
         set_error(e.what());
         return -1;
+    } catch (...) {
+        set_error("Unknown C++ exception in vd_engine_get_legal_actions");
+        return -1;
     }
 }
 
@@ -312,6 +316,9 @@ VERIDECK_API int32_t vd_engine_apply_action(
         return 0;
     } catch (const std::exception& e) {
         set_error(e.what());
+        return -1;
+    } catch (...) {
+        set_error("Unknown C++ exception in vd_engine_apply_action");
         return -1;
     }
 }
@@ -336,10 +343,14 @@ VERIDECK_API vd_agent_t* vd_agent_create_ismcts(
     int32_t use_belief_determinization) {
     clear_error();
     try {
+        if (!std::isfinite(exploration_c) || exploration_c < 0.0) {
+            set_error("exploration_c must be finite and >= 0");
+            return nullptr;
+        }
         verideck::ISMCTSConfig cfg;
-        cfg.iterations = std::max<uint32_t>(1, iterations);
+        cfg.iterations = std::clamp<uint32_t>(iterations, 1u, 10000u);
         cfg.exploration_c = exploration_c;
-        cfg.max_rollout_steps = std::max<uint32_t>(1, max_rollout_steps);
+        cfg.max_rollout_steps = std::clamp<uint32_t>(max_rollout_steps, 1u, 512u);
         cfg.reuse_subtree = (reuse_subtree != 0);
         cfg.use_tactical_rollout = (use_tactical_rollout != 0);
         cfg.use_rave = (use_rave != 0);
@@ -347,6 +358,9 @@ VERIDECK_API vd_agent_t* vd_agent_create_ismcts(
         return new vd_agent_s(cfg);
     } catch (const std::exception& e) {
         set_error(e.what());
+        return nullptr;
+    } catch (...) {
+        set_error("Unknown C++ exception in vd_agent_create_ismcts");
         return nullptr;
     }
 }
@@ -377,6 +391,9 @@ VERIDECK_API int32_t vd_agent_choose_action(
         return 0;
     } catch (const std::exception& e) {
         set_error(e.what());
+        return -1;
+    } catch (...) {
+        set_error("Unknown C++ exception in vd_agent_choose_action");
         return -1;
     }
 }
@@ -410,13 +427,13 @@ VERIDECK_API int32_t vd_verify_patch_file(
         verideck::CardDatabase db = verideck::DslParser::parse_file(rules_path);
         verideck::PatchSpec pspec = verideck::parse_patch_json_file(patch_json_path);
         verideck::PatchVerifyConfig pvcfg;
-        pvcfg.games = std::max<uint32_t>(20, games);
+        pvcfg.games = std::clamp<uint32_t>(games, 20u, 2000u);
         pvcfg.skill_games = std::min<uint32_t>(40, std::max<uint32_t>(16, pvcfg.games / 2));
-        pvcfg.ismcts_iters = std::max<uint32_t>(12, iters);
+        pvcfg.ismcts_iters = std::clamp<uint32_t>(iters, 12u, 400u);
         pvcfg.deck_size = 20;
         pvcfg.ablation_pairs = std::min<uint32_t>(24, std::max<uint32_t>(12, pvcfg.games / 3));
         pvcfg.psro_rounds = (run_red_team != 0) ? 2u : 1u;
-        pvcfg.num_threads = std::max<uint32_t>(1, threads);
+        pvcfg.num_threads = std::clamp<uint32_t>(threads, 1u, 64u);
         pvcfg.run_red_team = (run_red_team != 0);
         verideck::PatchVerifyResult res = verideck::run_patch_verification(db, pspec, pvcfg, seed);
         if (out_summary) {

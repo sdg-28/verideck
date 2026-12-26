@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.0.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
+VeriDeck v4.1.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,7 +36,7 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "4.0.0"
+BRIDGE_VERSION = "4.1.0"
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 
 
@@ -1345,7 +1345,7 @@ def save_gate_report(report: Dict[str, Any], out_path: str) -> None:
 
 
 class SubprocessSimAdapter(ExternalGameAdapter):
-    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v3.3.0).
+    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v4.1.0).
 
     Lets any external headless combat binary (Unity/C#, Unreal/C++, Rust, Go,
     Java, Node, or standalone Python server) plug into VeriDeck's MAP-Elites +
@@ -1381,56 +1381,73 @@ class SubprocessSimAdapter(ExternalGameAdapter):
         self._stderr_thread: Optional[threading.Thread] = None
         self._closed = False
         self._start_process()
-
-        info = self._rpc({"op": "info"})
-        self._raw_info = info
-        proto = info.get("protocol_version")
-        if proto is not None and str(proto) != SIM_PROTOCOL_VERSION:
+        try:
+            info = self._rpc({"op": "info"})
+            self._raw_info = info
+            proto = info.get("protocol_version")
+            if proto is not None and str(proto) != SIM_PROTOCOL_VERSION:
+                raise RuntimeError(
+                    f"Incompatible simulator protocol_version {proto!r}; expected {SIM_PROTOCOL_VERSION!r}"
+                )
+            self.protocol_version = str(proto or SIM_PROTOCOL_VERSION)
+            self._name = label_override or str(info.get("name", "SubprocessSim"))
+            raw_bs = info.get("build_size", 4)
+            if isinstance(raw_bs, bool) or not isinstance(raw_bs, int):
+                raise RuntimeError(f"info.build_size must be int, got {raw_bs!r}")
+            self.build_size = int(raw_bs)
+            self.allow_duplicates = bool(info.get("allow_duplicates", False))
+            raw_mc = info.get("max_copies", 2 if self.allow_duplicates else 1)
+            if isinstance(raw_mc, bool) or not isinstance(raw_mc, int):
+                raise RuntimeError(f"info.max_copies must be int, got {raw_mc!r}")
+            self.max_copies = int(raw_mc)
+            raw_cat = info.get("catalog")
+            if not isinstance(raw_cat, list) or len(raw_cat) < 2:
+                raise RuntimeError(f"SubprocessSimAdapter info.catalog must contain >=2 items, got: {info}")
+            self.catalog: List[Dict[str, Any]] = []
+            self._id_to_item: Dict[int, Dict[str, Any]] = {}
+            for idx, item in enumerate(raw_cat):
+                if not isinstance(item, dict):
+                    raise RuntimeError(f"info.catalog[{idx}] must be an object")
+                raw_cid = item.get("id", idx)
+                if isinstance(raw_cid, bool) or not isinstance(raw_cid, int):
+                    raise RuntimeError(f"info.catalog[{idx}].id must be int, got {raw_cid!r}")
+                cid = int(raw_cid)
+                if cid in self._id_to_item:
+                    raise RuntimeError(f"Duplicate catalog id {cid} in info.catalog")
+                cost = float(item.get("cost", 1.0))
+                if not math.isfinite(cost):
+                    raise RuntimeError(f"Non-finite cost on catalog item {cid}")
+                role = str(item.get("role", ""))
+                axes = item.get("axes")
+                if isinstance(axes, list) and len(axes) >= 2:
+                    ax0, ax1 = float(axes[0]), float(axes[1])
+                elif "ax0" in item and "ax1" in item:
+                    ax0, ax1 = float(item["ax0"]), float(item["ax1"])
+                else:
+                    ax0 = cost
+                    ax1 = 1.0 if role.lower() in ("dps", "assassin", "aggro", "burst") else 0.0
+                if not (math.isfinite(ax0) and math.isfinite(ax1)):
+                    raise RuntimeError(f"Non-finite behavioral axes on catalog item {cid}")
+                entry = {
+                    "id": cid,
+                    "name": str(item.get("name", f"Unit_{cid}")),
+                    "cost": cost,
+                    "role": role,
+                    "ax0": ax0,
+                    "ax1": ax1,
+                }
+                self.catalog.append(entry)
+                self._id_to_item[cid] = entry
+            self._all_ids: List[int] = [e["id"] for e in self.catalog]
+            max_pool = len(self._all_ids) * (max(1, self.max_copies) if self.allow_duplicates else 1)
+            if self.build_size <= 0 or max_pool < self.build_size:
+                raise RuntimeError(
+                    f"Catalog capacity ({max_pool}) < build_size ({self.build_size}) "
+                    f"(catalog={len(self._all_ids)}, allow_duplicates={self.allow_duplicates}, max_copies={self.max_copies})"
+                )
+        except Exception:
             self.close()
-            raise RuntimeError(
-                f"Incompatible simulator protocol_version {proto!r}; expected {SIM_PROTOCOL_VERSION!r}"
-            )
-        self.protocol_version = str(proto or SIM_PROTOCOL_VERSION)
-        self._name = label_override or str(info.get("name", "SubprocessSim"))
-        self.build_size = int(info.get("build_size", 4))
-        self.allow_duplicates = bool(info.get("allow_duplicates", False))
-        self.max_copies = int(info.get("max_copies", 2 if self.allow_duplicates else 1))
-        raw_cat = info.get("catalog")
-        if not isinstance(raw_cat, list) or len(raw_cat) < 2:
-            self.close()
-            raise RuntimeError(f"SubprocessSimAdapter info.catalog must contain >=2 items, got: {info}")
-        self.catalog: List[Dict[str, Any]] = []
-        self._id_to_item: Dict[int, Dict[str, Any]] = {}
-        for idx, item in enumerate(raw_cat):
-            cid = int(item.get("id", idx))
-            cost = float(item.get("cost", 1.0))
-            role = str(item.get("role", ""))
-            axes = item.get("axes")
-            if isinstance(axes, list) and len(axes) >= 2:
-                ax0, ax1 = float(axes[0]), float(axes[1])
-            elif "ax0" in item and "ax1" in item:
-                ax0, ax1 = float(item["ax0"]), float(item["ax1"])
-            else:
-                ax0 = cost
-                ax1 = 1.0 if role.lower() in ("dps", "assassin", "aggro", "burst") else 0.0
-            entry = {
-                "id": cid,
-                "name": str(item.get("name", f"Unit_{cid}")),
-                "cost": cost,
-                "role": role,
-                "ax0": ax0,
-                "ax1": ax1,
-            }
-            self.catalog.append(entry)
-            self._id_to_item[cid] = entry
-        self._all_ids: List[int] = [e["id"] for e in self.catalog]
-        max_pool = len(self._all_ids) * (max(1, self.max_copies) if self.allow_duplicates else 1)
-        if self.build_size <= 0 or max_pool < self.build_size:
-            self.close()
-            raise RuntimeError(
-                f"Catalog capacity ({max_pool}) < build_size ({self.build_size}) "
-                f"(catalog={len(self._all_ids)}, allow_duplicates={self.allow_duplicates}, max_copies={self.max_copies})"
-            )
+            raise
 
     def _start_process(self) -> None:
         self._proc = subprocess.Popen(
@@ -1441,6 +1458,7 @@ class SubprocessSimAdapter(ExternalGameAdapter):
             stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
+            errors="replace",
             bufsize=1,
         )
 
@@ -1448,7 +1466,7 @@ class SubprocessSimAdapter(ExternalGameAdapter):
             try:
                 for line in iter(stream.readline, ""):
                     out_q.put(line)
-            except OSError:
+            except Exception:
                 pass
             finally:
                 out_q.put(None)
@@ -1460,7 +1478,7 @@ class SubprocessSimAdapter(ExternalGameAdapter):
                     if stripped:
                         with self._stderr_lock:
                             self._stderr_lines.append(stripped)
-            except OSError:
+            except Exception:
                 pass
 
         self._stdout_thread = threading.Thread(
@@ -1634,14 +1652,28 @@ class SubprocessSimAdapter(ExternalGameAdapter):
             "build_p0": list(build_p0),
             "build_p1": list(build_p1),
             "seed": int(seed),
+            "seed_str": str(int(seed)),
             "record_replay": bool(record_replay),
         })
+        raw_w = resp.get("winner", -1)
+        raw_t = resp.get("turns", 1)
+        if isinstance(raw_w, bool) or not isinstance(raw_w, int) or raw_w not in (-1, 0, 1):
+            raise RuntimeError(f"Invalid simulate winner {raw_w!r} (expected -1, 0, or 1)")
+        if isinstance(raw_t, bool) or not isinstance(raw_t, int) or raw_t < 1:
+            raise RuntimeError(f"Invalid simulate turns {raw_t!r} (expected int >= 1)")
+        raw_log = resp.get("replay_log")
+        if raw_log is None:
+            log_list: List[str] = []
+        elif isinstance(raw_log, list):
+            log_list = [str(x) for x in raw_log]
+        else:
+            raise RuntimeError(f"Invalid simulate replay_log type {type(raw_log).__name__} (expected list)")
         return SimOutcome(
-            winner=int(resp.get("winner", -1)),
-            turns=int(resp.get("turns", 1)),
+            winner=int(raw_w),
+            turns=int(raw_t),
             fast_otk=bool(resp.get("fast_otk", False)),
             infinite_loop=bool(resp.get("infinite_loop", False)),
-            replay_log=[str(x) for x in (resp.get("replay_log") or [])],
+            replay_log=log_list,
         )
 
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.0.0 Local Designer Web Workbench (Decision-First, Zero External Dependencies).
+VeriDeck v4.1.0 Local Designer Web Workbench (Decision-First, Zero External Dependencies).
 
 Pure Python stdlib (`http.server`) interactive UI for game designers:
   1. Browse any `.card` ruleset and edit card stats (cost/atk/hp) or global rules
@@ -38,10 +38,11 @@ sys.path.insert(0, str(REPO_ROOT / "python"))
 
 import external_auto_balance as eab  # noqa: E402
 import external_sim_bridge as esb  # noqa: E402
+import project_config as pcfg  # noqa: E402
 import table_patch_mapper as tpm  # noqa: E402
 import workbench_generator as wg  # noqa: E402
 
-WORKBENCH_VERSION = "4.0.0"
+WORKBENCH_VERSION = "4.1.0"
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB request cap
 
 
@@ -79,6 +80,29 @@ def _find_cpp_arena_bin() -> Optional[Path]:
         if c.exists():
             return c.resolve()
     return None
+
+
+def list_project_configs() -> Dict[str, Dict[str, Any]]:
+    """Strict server-side allowlist of vetted `verideck.project.json` configs (no blind repo globbing)."""
+    found: Dict[str, Dict[str, Any]] = {}
+    allowlisted = [REPO_ROOT / "examples" / "verideck.project.example.json"]
+    for p in allowlisted:
+        if not p.is_file():
+            continue
+        try:
+            cfg, _ = pcfg.load_project_config(p)
+            rel = p.resolve().relative_to(REPO_ROOT.resolve()).as_posix()
+            found[rel] = {
+                "path": rel,
+                "abs_path": p.resolve(),
+                "project_name": str(cfg.get("project_name", rel)),
+                "engine": str(cfg.get("engine", "external_stdio")),
+                "mode": str(cfg.get("mode", "gate")),
+                "budget_tier": str(cfg.get("budget_tier", "adaptive")),
+            }
+        except Exception:
+            continue
+    return found
 
 
 def build_external_presets() -> Dict[str, Dict[str, Any]]:
@@ -299,6 +323,19 @@ def _build_workbench_html() -> str:
     </div>
     <div id="extGateBox" class="status">Select an allowlisted external JSON-Stdio simulator preset (LoCM-1.2 or C++20 Arena) and click <strong>Run External Engine Gate</strong>, or click <strong>Auto-Repair C++20 Arena</strong> to run 3-seed RBF Surrogate-Assisted ES repair.</div>
   </section>
+
+  <section class="panel">
+    <h2>06 / Unified Project Config Runner (<code>verideck.project.v1</code>)</h2>
+    <div class="controls" style="margin-bottom:10px;">
+      <select id="projConfigSelect" style="min-width:340px;"></select>
+      <select id="projModeSelect">
+        <option value="doctor">Protocol Doctor (verideck.sim.v1)</option>
+        <option value="gate">Adaptive CI Gate</option>
+      </select>
+      <button id="projRunBtn" class="primary">Run Project Config</button>
+    </div>
+    <div id="projResultBox" class="status">Select an allowlisted <code>verideck.project.json</code> configuration to run protocol diagnostics or adaptive CI gate directly from one file.</div>
+  </section>
 </div>
 
 <script>
@@ -431,10 +468,10 @@ function renderDecisionBriefHtml(d) {{
 function renderTwinWitnessHtml(cv) {{
   const twin = (cv && cv.witness) || {{}};
   if (!twin.patched_replay_log || !twin.patched_replay_log.length) return "";
-  return `<div style="margin-top:8px;font-size:12px;"><strong>Counterfactual Twin Witness</strong> (${{twin.causal_flip ? 'CAUSAL FLIP · ' : ''}}seed <code>${{esc(twin.seed_str || twin.seed)}}</code> · Base: ${{winLbl(twin.base_winner)}} (${{twin.base_turns}}T) → Patched: ${{winLbl(twin.patched_winner)}} (${{twin.patched_turns}}T))</div>
+  return `<div style="margin-top:8px;font-size:12px;"><strong>Counterfactual Twin Witness</strong> (${{twin.causal_flip ? 'CAUSAL FLIP · ' : ''}}seed <code>${{esc(twin.seed_str || twin.seed)}}</code> · Base: ${{winLbl(twin.base_winner)}} (${{esc(Number(twin.base_turns||0))}}T) → Patched: ${{winLbl(twin.patched_winner)}} (${{esc(Number(twin.patched_turns||0))}}T))</div>
        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
-         <pre style="max-height:170px;">[BASELINE ${{twin.base_turns}}T]\\n${{esc((twin.base_replay_log||[]).slice(0,20).join("\\n"))}}</pre>
-         <pre style="max-height:170px;">[PATCHED ${{twin.patched_turns}}T]\\n${{esc((twin.patched_replay_log||[]).slice(0,20).join("\\n"))}}</pre>
+         <pre style="max-height:170px;">[BASELINE ${{esc(Number(twin.base_turns||0))}}T]\\n${{esc((twin.base_replay_log||[]).slice(0,20).join("\\n"))}}</pre>
+         <pre style="max-height:170px;">[PATCHED ${{esc(Number(twin.patched_turns||0))}}T]\\n${{esc((twin.patched_replay_log||[]).slice(0,20).join("\\n"))}}</pre>
        </div>`;
 }}
 
@@ -705,6 +742,43 @@ document.getElementById("extRepairBtn").addEventListener("click", async () => {{
     opt.disabled = !p.available;
     extSel.appendChild(opt);
   }});
+
+  const projRes = await fetch("/api/project_configs");
+  const projData = await projRes.json();
+  const projSel = document.getElementById("projConfigSelect");
+  (projData.configs || []).forEach(c => {{
+    const opt = document.createElement("option");
+    opt.value = c.path;
+    opt.textContent = `${{c.project_name}} (${{c.path}} · tier=${{c.budget_tier}})`;
+    projSel.appendChild(opt);
+  }});
+  document.getElementById("projRunBtn").addEventListener("click", async () => {{
+    const btn = document.getElementById("projRunBtn");
+    const cfgPath = projSel.value;
+    const mode = document.getElementById("projModeSelect").value;
+    if (!cfgPath) return;
+    btn.disabled = true;
+    document.getElementById("projResultBox").innerHTML = `<span class="status">Running ${{esc(mode)}} on ${{esc(cfgPath)}}...</span>`;
+    try {{
+      const r = await fetch("/api/project_run", {{
+        method: "POST",
+        headers: {{ "Content-Type": "application/json" }},
+        body: JSON.stringify({{ config_path: cfgPath, mode }}),
+      }});
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      if (mode === "doctor") {{
+        const badge = d.passed ? '<span class="badge pass">PROTOCOL DOCTOR PASS</span>' : '<span class="badge fail">PROTOCOL DOCTOR FAIL</span>';
+        const rows = Object.entries(d.checks || {{}}).map(([k, v]) => `<li><code>${{esc(k)}}</code>: <strong>${{v.passed ? 'PASS' : 'FAIL'}}</strong></li>`).join("");
+        document.getElementById("projResultBox").innerHTML = `${{badge}} <span class="status" style="margin-left:8px;">${{esc(d.protocol_version)}} · ${{esc(d.elapsed_s)}}s</span><ul style="margin:6px 0 0 18px;font-size:12.5px;">${{rows}}</ul>`;
+      }} else {{
+        const badge = d.gate_passed ? '<span class="badge pass">PROJECT GATE PASS</span>' : '<span class="badge fail">PROJECT GATE FAIL</span>';
+        document.getElementById("projResultBox").innerHTML = `${{badge}} <span class="status" style="margin-left:8px;">${{esc(d.elapsed_s)}}s</span>${{renderDecisionBriefHtml(d)}}`;
+      }}
+    }} catch (err) {{
+      document.getElementById("projResultBox").innerHTML = `<span style="color:#991b1b;">Error: ${{esc(err.message)}}</span>`;
+    }} finally {{ btn.disabled = false; }}
+  }});
 }})();
 </script>
 </body>
@@ -720,6 +794,7 @@ class WorkbenchServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.cache_dir = cache_dir
         self._cache_locks_guard = threading.Lock()
         self._cache_locks: Dict[str, threading.Lock] = {}
+        self._heavy_sem = threading.Semaphore(2)
         super().__init__(server_address, handler_cls)
 
     def get_cache_lock(self, key: str) -> threading.Lock:
@@ -737,23 +812,72 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return  # Keep terminal clean unless explicit errors occur
 
+    def _check_localhost_security(self, is_post: bool = False) -> bool:
+        server_port = int(self.server.server_address[1])
+        host = (self.headers.get("Host") or "").strip()
+        if host:
+            try:
+                parsed_host = urllib.parse.urlsplit(f"http://{host}")
+                host_port = parsed_host.port
+            except ValueError:
+                self._send_json({"error": f"Malformed Host header: {host}"}, code=403)
+                return False
+            if parsed_host.hostname not in ("127.0.0.1", "localhost", "::1"):
+                self._send_json({"error": f"Forbidden Host header: {host}"}, code=403)
+                return False
+            if host_port is not None and host_port != server_port:
+                self._send_json({"error": f"Forbidden Host port: {host}"}, code=403)
+                return False
+        if is_post:
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin:
+                try:
+                    parsed_org = urllib.parse.urlsplit(origin)
+                    org_port = parsed_org.port
+                except ValueError:
+                    self._send_json({"error": f"Malformed Origin header: {origin}"}, code=403)
+                    return False
+                eff_org_port = org_port if org_port is not None else (443 if parsed_org.scheme == "https" else 80)
+                if (
+                    parsed_org.scheme not in ("http", "https")
+                    or parsed_org.hostname not in ("127.0.0.1", "localhost", "::1")
+                    or eff_org_port != server_port
+                ):
+                    self._send_json({"error": f"Forbidden cross-origin POST: {origin}"}, code=403)
+                    return False
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                self._send_json({"error": "POST requests require Content-Type: application/json"}, code=415)
+                return False
+        return True
+
     def _send_json(self, payload: Dict[str, Any], code: int = 200) -> None:
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_html(self, html_text: str) -> None:
+    def _send_html(self, html_text: str, attachment_name: Optional[str] = None) -> None:
         body = html_text.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cache-Control", "no-store")
+        if attachment_name:
+            self.send_header("Content-Disposition", f'attachment; filename="{attachment_name}"')
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if not self._check_localhost_security(is_post=False):
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/":
             self._send_html(_build_workbench_html())
@@ -787,10 +911,23 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
             ]
             self._send_json({"version": WORKBENCH_VERSION, "presets": public_list})
             return
+        if parsed.path == "/api/project_configs":
+            cfgs = list_project_configs()
+            public_cfgs = [
+                {k: v for k, v in item.items() if k != "abs_path"}
+                for item in cfgs.values()
+            ]
+            self._send_json({"version": WORKBENCH_VERSION, "configs": public_cfgs})
+            return
         self._send_json({"error": f"Not found: {parsed.path}"}, code=404)
 
     def do_POST(self) -> None:
+        if not self._check_localhost_security(is_post=True):
+            return
         parsed = urllib.parse.urlparse(self.path)
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            self._send_json({"error": "Chunked Transfer-Encoding not supported; provide Content-Length"}, code=411)
+            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -799,7 +936,12 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
         if length < 0 or length > MAX_BODY_BYTES:
             self._send_json({"error": f"Request body exceeds {MAX_BODY_BYTES} byte limit"}, code=413)
             return
-        raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+        self.request.settimeout(15.0)
+        try:
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+        except (UnicodeDecodeError, OSError) as exc:
+            self._send_json({"error": f"Invalid UTF-8 or timed-out request body: {exc}"}, code=400)
+            return
         try:
             body = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -809,7 +951,30 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
             self._send_json({"error": "JSON body must be an object"}, code=400)
             return
 
-        if parsed.path == "/api/verify":
+        heavy_routes = {
+            "/api/verify",
+            "/api/autobalance",
+            "/api/external_verify",
+            "/api/external_autobalance",
+            "/api/project_run",
+        }
+        acquired = False
+        if parsed.path in heavy_routes:
+            acquired = self.server._heavy_sem.acquire(blocking=False)
+            if not acquired:
+                self._send_json(
+                    {"error": "Server busy: maximum concurrent simulation jobs (2) already running"},
+                    code=429,
+                )
+                return
+        try:
+            self._dispatch_post(parsed.path, body)
+        finally:
+            if acquired:
+                self.server._heavy_sem.release()
+
+    def _dispatch_post(self, path: str, body: Dict[str, Any]) -> None:
+        if path == "/api/verify":
             if self.server.cli_bin is None:
                 self._send_json({"error": "verideck_cli binary not configured; pass --cli <path>"}, code=503)
                 return
@@ -855,7 +1020,7 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"error": str(exc)}, code=400)
             return
 
-        if parsed.path == "/api/autobalance":
+        if path == "/api/autobalance":
             if self.server.cli_bin is None:
                 self._send_json({"error": "verideck_cli binary not configured; pass --cli <path>"}, code=503)
                 return
@@ -897,7 +1062,7 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"error": str(exc)}, code=400)
             return
 
-        if parsed.path == "/api/external_verify":
+        if path == "/api/external_verify":
             try:
                 preset_id = str(body.get("preset_id", "")).strip()
                 presets = build_external_presets()
@@ -934,7 +1099,7 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"error": str(exc)}, code=400)
             return
 
-        if parsed.path == "/api/external_autobalance":
+        if path == "/api/external_autobalance":
             try:
                 preset_id = str(body.get("preset_id", "cpp_arena_2d_broken")).strip()
                 if preset_id not in ("cpp_arena_2d_broken", "cpp_arena_exploit"):
@@ -978,7 +1143,29 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"error": str(exc)}, code=400)
             return
 
-        if parsed.path == "/api/export_static":
+        if path == "/api/project_run":
+            try:
+                rel_cfg = str(body.get("config_path", "")).strip()
+                mode = str(body.get("mode", "doctor")).strip().lower()
+                if mode not in ("doctor", "gate"):
+                    raise ValueError(f"Unsupported workbench project mode: {mode!r} (allowed: doctor, gate)")
+                cfgs = list_project_configs()
+                if rel_cfg not in cfgs:
+                    raise ValueError(f"Non-allowlisted project config path: {rel_cfg!r}")
+                with tempfile.TemporaryDirectory(prefix="vd_wb_proj_") as td:
+                    rc, rep = pcfg.run_project(
+                        cfgs[rel_cfg]["abs_path"],
+                        mode_override=mode,
+                        output_dir_override=Path(td),
+                    )
+                rep["exit_code"] = rc
+                rep["config_path"] = rel_cfg
+                self._send_json(rep)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, code=400)
+            return
+
+        if path == "/api/export_static":
             try:
                 rules_path = resolve_safe_rules_path(str(body.get("rules_path", "rules/core_duel.card")))
                 verify_data = body.get("verify") if isinstance(body.get("verify"), dict) else {}
@@ -988,12 +1175,12 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
                 html_out = wg.build_workbench_html(
                     verify_data, pareto_pts, cards_table, title=f"VeriDeck Snapshot ({rules_path.name})"
                 )
-                self._send_html(html_out)
+                self._send_html(html_out, attachment_name="verideck_offline_workbench.html")
             except Exception as exc:
                 self._send_json({"error": str(exc)}, code=400)
             return
 
-        self._send_json({"error": f"Unknown endpoint: {parsed.path}"}, code=404)
+        self._send_json({"error": f"Unknown endpoint: {path}"}, code=404)
 
 
 def run_self_test(cli_bin: Optional[Path]) -> int:
@@ -1098,6 +1285,67 @@ def run_self_test(cli_bin: Optional[Path]) -> int:
             )
             ext_res = json.loads(urllib.request.urlopen(ext_req, timeout=60).read().decode("utf-8"))
             assert ext_res["preset_id"] == "locm_clean" and ext_res["workers"] == 2
+            # Verify Panel 06 allowlisted project config API + traversal rejection
+            pcfg_list = json.loads(urllib.request.urlopen(f"{base}/api/project_configs", timeout=5).read().decode("utf-8"))
+            assert len(pcfg_list["configs"]) >= 1
+            try:
+                bad_proj = urllib.request.Request(
+                    f"{base}/api/project_run",
+                    data=json.dumps({"config_path": "../../evil.json", "mode": "doctor"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                urllib.request.urlopen(bad_proj, timeout=5)
+                raise AssertionError("Expected HTTP 400 on non-allowlisted project config")
+            except urllib.error.HTTPError as e:
+                assert e.code == 400
+            # Verify clean 404 fallback on unknown GET/POST + spoofed Origin & bad Content-Type guards
+            try:
+                urllib.request.urlopen(f"{base}/favicon.ico", timeout=5)
+                raise AssertionError("Expected HTTP 404 on unknown GET")
+            except urllib.error.HTTPError as e:
+                assert e.code == 404, f"Expected 404 on unknown GET, got {e.code}"
+            try:
+                bad_ep = urllib.request.Request(
+                    f"{base}/api/does_not_exist",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                urllib.request.urlopen(bad_ep, timeout=5)
+                raise AssertionError("Expected HTTP 404 on unknown POST")
+            except urllib.error.HTTPError as e:
+                assert e.code == 404, f"Expected 404 on unknown POST, got {e.code}"
+            try:
+                spoof_req = urllib.request.Request(
+                    f"{base}/api/project_run",
+                    data=json.dumps({"config_path": pcfg_list["configs"][0]["path"], "mode": "doctor"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Origin": "http://localhost.attacker.example"},
+                    method="POST",
+                )
+                urllib.request.urlopen(spoof_req, timeout=5)
+                raise AssertionError("Expected HTTP 403 on spoofed localhost Origin")
+            except urllib.error.HTTPError as e:
+                assert e.code == 403, f"Expected 403 on spoofed Origin, got {e.code}"
+            try:
+                bad_ct = urllib.request.Request(
+                    f"{base}/api/project_run",
+                    data=b"{}",
+                    headers={"Content-Type": "text/plain"},
+                    method="POST",
+                )
+                urllib.request.urlopen(bad_ct, timeout=5)
+                raise AssertionError("Expected HTTP 415 on non-JSON Content-Type")
+            except urllib.error.HTTPError as e:
+                assert e.code == 415, f"Expected 415 on text/plain POST, got {e.code}"
+            proj_req = urllib.request.Request(
+                f"{base}/api/project_run",
+                data=json.dumps({"config_path": pcfg_list["configs"][0]["path"], "mode": "doctor"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            proj_res = json.loads(urllib.request.urlopen(proj_req, timeout=30).read().decode("utf-8"))
+            assert proj_res["passed"] is True, f"Project doctor via workbench failed: {proj_res}"
             import re as _re, shutil as _shutil
             if _shutil.which("node"):
                 scripts = _re.findall(r"<script[^>]*>(.*?)</script>", _build_workbench_html(), flags=_re.S)

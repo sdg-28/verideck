@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.0.0 Interactive Local Balance Workbench Generator (Decision-First, Zero-CDN, Single-File HTML).
+VeriDeck v4.1.0 Interactive Local Balance Workbench Generator (Decision-First, Zero-CDN, Single-File HTML).
 
 Combines VeriDeck's JSON/CSV artifacts into a self-contained interactive HTML/JS
 workbench for game designers and balance engineers:
@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
-WORKBENCH_VERSION = "4.0.0"
+WORKBENCH_VERSION = "4.1.0"
 
 
 def _safe_int(raw: Any, default: int = 0) -> int:
@@ -358,10 +358,10 @@ function downloadJson(filename, obj) {{
     const twinBlock = (twin.patched_replay_log && twin.patched_replay_log.length)
       ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0;font-size:12px;">' +
         '<strong>Counterfactual Twin Witness</strong> (' + (twin.causal_flip ? '<span style="color:var(--fail);font-weight:700;">CAUSAL FLIP</span> · ' : '') +
-        'Seed <code>' + esc(twin.seed_str || twin.seed) + '</code> · Baseline: <strong>' + wLbl(twin.base_winner) + ' (' + twin.base_turns + 'T)</strong> → Patched: <strong>' + wLbl(twin.patched_winner) + ' (' + twin.patched_turns + 'T)</strong>)' +
+        'Seed <code>' + esc(twin.seed_str || twin.seed) + '</code> · Baseline: <strong>' + wLbl(twin.base_winner) + ' (' + esc(Number(twin.base_turns || 0)) + 'T)</strong> → Patched: <strong>' + wLbl(twin.patched_winner) + ' (' + esc(Number(twin.patched_turns || 0)) + 'T)</strong>)' +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">' +
-        '<pre class="mono" style="background:#1e293b;color:#cbd5e1;padding:8px;border-radius:6px;font-size:11px;max-height:150px;overflow:auto;margin:0;">[BASELINE ' + twin.base_turns + 'T]\\n' + esc((twin.base_replay_log || []).slice(0, 18).join('\\n')) + '</pre>' +
-        '<pre class="mono" style="background:#0f172a;color:#f8fafc;padding:8px;border-radius:6px;font-size:11px;max-height:150px;overflow:auto;margin:0;">[PATCHED ' + twin.patched_turns + 'T]\\n' + esc((twin.patched_replay_log || []).slice(0, 18).join('\\n')) + '</pre>' +
+        '<pre class="mono" style="background:#1e293b;color:#cbd5e1;padding:8px;border-radius:6px;font-size:11px;max-height:150px;overflow:auto;margin:0;">[BASELINE ' + esc(Number(twin.base_turns || 0)) + 'T]\\n' + esc((twin.base_replay_log || []).slice(0, 18).join('\\n')) + '</pre>' +
+        '<pre class="mono" style="background:#0f172a;color:#f8fafc;padding:8px;border-radius:6px;font-size:11px;max-height:150px;overflow:auto;margin:0;">[PATCHED ' + esc(Number(twin.patched_turns || 0)) + 'T]\\n' + esc((twin.patched_replay_log || []).slice(0, 18).join('\\n')) + '</pre>' +
         '</div></div>'
       : '';
     document.getElementById("cv-summary").innerHTML =

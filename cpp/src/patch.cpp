@@ -21,8 +21,8 @@ using verideck::core::JsonVal;
 using verideck::core::MiniJsonParser;
 using verideck::core::json_escape_str;
 
-constexpr const char* kSnapshotCacheFormatVersion = "4.0.0";
-constexpr const char* kSnapshotEngineVersion = "4.0.0";
+constexpr const char* kSnapshotCacheFormatVersion = "4.1.0";
+constexpr const char* kSnapshotEngineVersion = "4.1.0";
 
 std::string weights_fingerprint(const HeuristicWeights& w) {
     std::ostringstream oss;
@@ -510,14 +510,28 @@ bool load_snapshot_cache_file(const std::string& filepath,
         }
         if (get_bool("witness_br_first", w_first)) snap.witness_br_first = w_first;
         if (get_num("witness_turns", w_turns_d)) snap.witness_turns = static_cast<uint32_t>(std::llround(w_turns_d));
+        const std::size_t n_cards = expected_db.cards.size();
+        auto parse_valid_cid = [&](const JsonVal& v, uint16_t& out_cid) -> bool {
+            if (v.type != JsonVal::Type::Number || !std::isfinite(v.num)) return false;
+            if (std::floor(v.num) != v.num) return false;
+            if (v.num < 0.0 || v.num > 65535.0 || v.num >= static_cast<double>(n_cards)) return false;
+            long long rounded = std::llround(v.num);
+            if (rounded < 0 || rounded > 65535 || static_cast<std::size_t>(rounded) >= n_cards) return false;
+            out_cid = static_cast<uint16_t>(rounded);
+            return true;
+        };
         if (auto it = root.obj.find("witness_br_deck"); it != root.obj.end() && it->second.type == JsonVal::Type::Array) {
             for (const auto& v : it->second.arr) {
-                if (v.type == JsonVal::Type::Number) snap.witness_br_deck.push_back(static_cast<uint16_t>(std::llround(v.num)));
+                uint16_t cid = 0;
+                if (!parse_valid_cid(v, cid)) return false;
+                snap.witness_br_deck.push_back(cid);
             }
         }
         if (auto it = root.obj.find("witness_meta_deck"); it != root.obj.end() && it->second.type == JsonVal::Type::Array) {
             for (const auto& v : it->second.arr) {
-                if (v.type == JsonVal::Type::Number) snap.witness_meta_deck.push_back(static_cast<uint16_t>(std::llround(v.num)));
+                uint16_t cid = 0;
+                if (!parse_valid_cid(v, cid)) return false;
+                snap.witness_meta_deck.push_back(cid);
             }
         }
         if (auto it = root.obj.find("witness_replay_log"); it != root.obj.end() && it->second.type == JsonVal::Type::Array) {
@@ -527,17 +541,20 @@ bool load_snapshot_cache_file(const std::string& filepath,
         }
         if (auto it = root.obj.find("meta_decks"); it != root.obj.end() && it->second.type == JsonVal::Type::Array) {
             for (const auto& dval : it->second.arr) {
-                if (dval.type != JsonVal::Type::Array) return false;
+                if (dval.type != JsonVal::Type::Array || dval.arr.empty()) return false;
                 std::vector<uint16_t> deck;
-                for (const auto& cid : dval.arr) {
-                    if (cid.type == JsonVal::Type::Number) deck.push_back(static_cast<uint16_t>(std::llround(cid.num)));
+                for (const auto& cid_v : dval.arr) {
+                    uint16_t cid = 0;
+                    if (!parse_valid_cid(cid_v, cid)) return false;
+                    deck.push_back(cid);
                 }
                 snap.meta_decks.push_back(std::move(deck));
             }
         }
         if (auto it = root.obj.find("meta_weights"); it != root.obj.end() && it->second.type == JsonVal::Type::Array) {
             for (const auto& wv : it->second.arr) {
-                if (wv.type == JsonVal::Type::Number) snap.meta_weights.push_back(wv.num);
+                if (wv.type != JsonVal::Type::Number || !std::isfinite(wv.num) || wv.num < 0.0) return false;
+                snap.meta_weights.push_back(wv.num);
             }
         }
         if (snap.meta_weights.size() != snap.meta_decks.size() && !snap.meta_decks.empty()) {
@@ -554,6 +571,9 @@ bool load_snapshot_cache_file(const std::string& filepath,
             auto s_it = item.obj.find("paired_se");
             auto p_it = item.obj.find("pairs");
             if (d_it == item.obj.end() || s_it == item.obj.end() || p_it == item.obj.end()) return false;
+            if (d_it->second.type != JsonVal::Type::Number || !std::isfinite(d_it->second.num)) return false;
+            if (s_it->second.type != JsonVal::Type::Number || !std::isfinite(s_it->second.num)) return false;
+            if (p_it->second.type != JsonVal::Type::Number || !std::isfinite(p_it->second.num) || p_it->second.num < 0.0 || p_it->second.num > 1e9) return false;
             ab.delta = d_it->second.num;
             ab.paired_se = s_it->second.num;
             ab.pairs = static_cast<uint32_t>(std::llround(p_it->second.num));
