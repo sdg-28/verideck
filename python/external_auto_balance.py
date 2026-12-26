@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.0.0 Universal External-Engine Multi-Objective Auto-Balancer
+VeriDeck v4.1.0 Universal External-Engine Multi-Objective Auto-Balancer
 (Baseline-Cached Cross-Version Repair + Preservation-Driven RBF Surrogate ES + Rollback Guard + Pareto Frontier).
 
 Automatically tunes continuous (`float`) and discrete (`int`) numeric parameters of ANY
@@ -62,7 +62,7 @@ if str(PY_DIR) not in sys.path:
 import external_sim_bridge as esb  # noqa: E402
 import pr_comment as prc  # noqa: E402
 
-EXT_BALANCER_VERSION = "4.0.0"
+EXT_BALANCER_VERSION = "4.1.0"
 
 
 class RbfSurrogate:

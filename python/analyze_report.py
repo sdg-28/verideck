@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.0.0 博弈论数值平衡全景体检报告生成器
+VeriDeck v4.1.0 博弈论数值平衡全景体检报告生成器
 轻工业仪器美学 (Braun / Teenage Engineering 风格)，零外部 CDN 离线单文件 HTML：
 1. 单卡/实体多维体检表：IS-MCTS 消融 ΔWR / Benjamini-Hochberg FDR q-value / 95% Wilson CI
 2. Home-Advantage Bradley-Terry (去先手偏差强度 pi 与全局先手乘子 gamma) + Empirical Bayes 稀疏矩阵收缩
@@ -15,7 +15,7 @@ import math
 from collections import Counter
 from pathlib import Path
 
-VERIDECK_VERSION = "4.0.0"
+VERIDECK_VERSION = "4.1.0"
 
 
 def wilson_interval(wins: float, total: int, z: float = 1.96) -> tuple[float, float]:
@@ -925,7 +925,7 @@ def render_html(summary: dict, output_path: Path, title_suffix: str = "") -> Non
 <div class="container">
   <header>
     <div>
-      <div class="eyebrow mono">VERIDECK BALANCE DIAGNOSTIC INSTRUMENT / V4.0.0</div>
+      <div class="eyebrow mono">VERIDECK BALANCE DIAGNOSTIC INSTRUMENT / V4.1.0</div>
       <h1>回合制卡牌数值平衡全景体检报告 {html_lib.escape(title_suffix)}</h1>
     </div>
     <div class="meta-bar mono">

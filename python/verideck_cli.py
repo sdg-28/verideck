@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.0.0 Unified Command-Line Interface (`verideck`).
+VeriDeck v4.1.0 Unified Command-Line Interface (`verideck`).
 
 Provides a single ergonomic CLI entry point wrapping all VeriDeck CI/CD, balancing,
 protocol diagnostics, unified project configuration, reporting, workbench, and benchmark workflows:
@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-VERIDECK_CLI_VERSION = "4.0.0"
+VERIDECK_CLI_VERSION = "4.1.0"
 PY_DIR = Path(__file__).resolve().parent
 REPO_ROOT = PY_DIR.parent
 

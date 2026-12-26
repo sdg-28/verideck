@@ -1,4 +1,4 @@
-# VeriDeck v4.0.0 — Automated Balance Regression Testing for Competitive Games
+# VeriDeck v4.1.0 — Automated Balance Regression Testing for Competitive Games
 
 **面向对抗类游戏的自动化平衡回归测试基础设施（C++20 + Python）：在 CI 阶段通过多样化策略搜索（MAP-Elites）与红队反制（Best-Response PSRO）主动发现失衡组合、录制可复现反例见证并阻止失衡补丁合并。**
 
@@ -89,6 +89,10 @@
    - **统一声明式项目配置 (`verideck.project.v1` / `python/project_config.py`)**：通过单个 `verideck.project.json` 集中管理引擎命令、搜索预算档位、阈值、策划保留目标与机制策略、种子及产物路径，提供 `verideck init`、`verideck check-config`（6 类严格防拼错/占位符校验）与 `verideck run`（一键跑 `gate` / `autobalance` / `doctor`，详见示例 `examples/verideck.project.example.json` 与 `docs/schemas/verideck.project.v1.schema.json`）。
    - **冻结外部模拟器协议 (`verideck.sim.v1`) 与协议诊断器 (`python/sim_protocol.py` / `verideck doctor`)**：发布正式 JSON Schema `docs/schemas/verideck.sim.v1.schema.json`，全语言模板（C++20 / Node.js / Go / Rust / Unity C# / Python LoCM）显式宣告 `protocol_version`，自动校验握手版本协商、确定性、回放见证、吞吐与超时/崩溃诊断（内置 4 类对抗性故障负测），并修复 `SubprocessSimAdapter` 对 `ax0`/`ax1` 与 `axes` 双口径行为特征的兼容。
    - **决策优先型工作台与 JS 语法门禁 (`python/workbench.py` & `python/workbench_generator.py`)**：顶部新增 `00 / Designer Decision Brief` 直接给出失败原因、肇事构筑、可重放种子、推荐最小改动修复与搜索预算下界声明，补齐 `failure_witness` 全量回放兜底；并在自我对抗审查中发现并修复历史遗留的多处嵌入 JS `\n` 换行语法错误，现已将 `node --check` 纳入双工作台 `--self-test` 永久防回退。
+18. **v4.1.0 开箱即用双语言外部 SDK + 历史补丁回放概念验证 + 四模型交叉安全加固**：
+   - **开箱即用 Python & Node.js 外部模拟器 SDK (`sdk/python/verideck_sdk.py`, `sdk/node/verideck_sdk.mjs`, `docs/SDK_QUICKSTART.md`)**：零第三方依赖接入 `verideck.sim.v1`（同步扩展 `verideck.sim.v1.schema.json` 支持 `seed_str` 与 `simulate_batch`）。Python SDK 在 OS 文件描述符层（`os.dup(1)+os.dup2(2,1)`）隔离第三方/C 扩展 stdout 噪声；Node.js SDK 劫持 `process.stdout.write` 并以 64-bit `BigInt` 无损解析 `seed_str`/`seed`；经 `verideck doctor` 实测 Python `5,622 m/s` / Node.js `3,913 m/s`、`0` 警告。
+   - **历史经典平衡补丁回放基准 (`benchmarks/run_historical_patch_replay.py`, `examples/historical_patches/patch_manifest.json`)**：基于严格对称 `30/30` HP 同步结算 16 卡代理战斗模拟器复现 6 个公开历史补丁（5 类失衡回归 + 1 个良性对照），未修改默认 `run_external_adaptive_gate` 实测 **Recall `5/5 (100.0%)` `[56.6%, 100.0%]`、FPR `0/1 (0.0%)` `[0.0%, 79.3%]`、100% 预算与可重放见证**；Part 2 真实 `external_auto_balance` 对 `H1`（`hp_gain_per_dr 1.0 -> 0.1991`, `Loss 2.45 -> 0.27`, `Pres 0.705`）与 `H4`（`death_spawns 3 -> 0`, `Loss 1.46 -> 0.17`, `Pres 0.450`）独立收敛至与官方补丁一致的削弱方向且 `Gate=PASS`（报告明示对称代理概念验证与单对照功效边界）。
+   - **Workbench Panel 06 与四模型独立交叉安全加固**：`python/workbench.py` 新增 Panel 06（`verideck.project.json` 白名单运行器），并经 Antigravity-Gemini、Codex、Gemini-Web `Neon` 与豆包工作模式四路独立审查完成全栈加固——`urlsplit` 严格 Host/Origin 主机端口校验（含非法端口 `ValueError -> 403`）、POST `application/json` 强校验、拒绝 `chunked`、重计算路由 `Semaphore(2)` 并发 `429` 限流、404 路径回归测试、`cpp/src/c_api.cpp` 全边界 `catch (...)` 与 `cpp/src/patch.cpp` 缓存卡 ID 整数/范围校验。
 
 ## 快速开始
 

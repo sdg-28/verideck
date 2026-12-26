@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.0.0 External Simulator Protocol (`verideck.sim.v1`) Validator & Diagnostic Doctor.
+VeriDeck v4.1.0 External Simulator Protocol (`verideck.sim.v1`) Validator & Diagnostic Doctor.
 
 Validates any external JSON-Stdio combat server (C++, Unity C#, Node.js, Rust, Go, Python)
 against the frozen `verideck.sim.v1` wire specification (`docs/schemas/verideck.sim.v1.schema.json`):
@@ -38,7 +38,7 @@ import external_sim_bridge as esb  # noqa: E402
 
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 SUPPORTED_PROTOCOL_VERSIONS = ("verideck.sim.v1",)
-DOCTOR_VERSION = "4.0.0"
+DOCTOR_VERSION = "4.1.0"
 
 
 def _validate_info_payload(info: Any) -> Tuple[List[str], List[str]]:

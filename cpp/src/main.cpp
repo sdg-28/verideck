@@ -150,7 +150,7 @@ void write_patch_verify_json(const std::string& path,
     };
     ofs << "{\n";
     ofs << "  \"mode\": \"patch_verify\",\n";
-    ofs << "  \"verideck_version\": \"4.0.0\",\n";
+    ofs << "  \"verideck_version\": \"4.1.0\",\n";
     ofs << "  \"ruleset_fp\": \"" << json_escape(database_fingerprint(db)) << "\",\n";
     ofs << "  \"rules_file\": \"" << json_escape(rules_path) << "\",\n";
     ofs << "  \"patch_file\": \"" << json_escape(patch_path) << "\",\n";
