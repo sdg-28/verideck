@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.8.0 Unified Command-Line Interface (`verideck`).
+VeriDeck v4.0.0 Unified Command-Line Interface (`verideck`).
 
 Provides a single ergonomic CLI entry point wrapping all VeriDeck CI/CD, balancing,
-reporting, workbench, and benchmark workflows:
+protocol diagnostics, unified project configuration, reporting, workbench, and benchmark workflows:
 
+  verideck run          Execute gate / autobalance / doctor from `verideck.project.json`
+  verideck init         Scaffold a starter `verideck.project.json` configuration
+  verideck check-config Strictly validate a `verideck.project.json` file
+  verideck doctor       Diagnose any external JSON-Stdio server against `verideck.sim.v1`
   verideck gate         Run zero-glue external JSON-Stdio CI regression gate (exit 0/2)
-  verideck autobalance  Run universal external-engine RBF Surrogate Pareto auto-balancer
+  verideck autobalance  Run universal external-engine preservation-aware Pareto auto-balancer
   verideck pr-comment   Generate GitHub PR Markdown audit report & Step Summary
   verideck analyze      Analyze C++/external telemetry JSON & emit offline HTML report
   verideck workbench    Launch live local Designer Web Workbench (or --self-test)
@@ -22,7 +26,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-VERIDECK_CLI_VERSION = "3.8.0"
+VERIDECK_CLI_VERSION = "4.0.0"
 PY_DIR = Path(__file__).resolve().parent
 REPO_ROOT = PY_DIR.parent
 
@@ -34,6 +38,10 @@ def _print_help() -> None:
     print(f"VeriDeck v{VERIDECK_CLI_VERSION} — Automated Balance Regression Testing CLI")
     print("\nUsage: verideck <subcommand> [args...]\n")
     print("Subcommands:")
+    print("  run           Execute gate / autobalance / doctor from verideck.project.json")
+    print("  init          Scaffold a starter verideck.project.json file")
+    print("  check-config  Strictly validate a verideck.project.json schema")
+    print("  doctor        Validate any external JSON-Stdio combat server (verideck.sim.v1)")
     print("  gate          Zero-glue external JSON-Stdio CI regression gate (exit 0 PASS / 2 FAIL)")
     print("  autobalance   Universal external-engine RBF Surrogate-Assisted Pareto auto-balancer")
     print("  pr-comment    Render GitHub PR Markdown audit report & $GITHUB_STEP_SUMMARY")
@@ -72,7 +80,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"VeriDeck v{VERIDECK_CLI_VERSION} | verideck_cli={'OK' if cli_found else 'NOT_BUILT'} | cpp_arena={'OK' if arena_found else 'NOT_BUILT'}")
         return 0
 
+    if cmd == "run":
+        return _dispatch_script(PY_DIR / "project_config.py", ["run"] + rest)
+    if cmd == "init":
+        return _dispatch_script(PY_DIR / "project_config.py", ["init"] + rest)
+    if cmd in ("check-config", "check"):
+        return _dispatch_script(PY_DIR / "project_config.py", ["check"] + rest)
+
     routes = {
+        "doctor": PY_DIR / "sim_protocol.py",
         "gate": PY_DIR / "external_sim_bridge.py",
         "autobalance": PY_DIR / "external_auto_balance.py",
         "pr-comment": PY_DIR / "pr_comment.py",

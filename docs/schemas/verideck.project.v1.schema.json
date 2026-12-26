@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verideck.dev/schemas/verideck.project.v1.schema.json",
+  "title": "VeriDeck Unified Project Configuration (verideck.project.v1)",
+  "description": "Single-file declarative configuration for `verideck run`, `verideck check-config`, and CI/CD pipelines.",
+  "type": "object",
+  "required": ["schema_version", "project_name", "engine"],
+  "properties": {
+    "schema_version": { "const": "verideck.project.v1" },
+    "project_name": { "type": "string", "minLength": 1 },
+    "mode": { "type": "string", "enum": ["gate", "autobalance", "doctor"], "default": "gate" },
+    "engine": { "type": "string", "enum": ["external_stdio", "ccg_dsl"], "default": "external_stdio" },
+    "label": { "type": "string", "default": "project_patch" },
+    "base_cmd": { "type": "string", "description": "Baseline JSON-Stdio server command (supports {python}, {repo_root}, {build_dir})." },
+    "patched_cmd": { "type": "string", "description": "Patched JSON-Stdio server command for mode='gate'." },
+    "cmd_template": { "type": "string", "description": "Parameterized JSON-Stdio server command with {param} placeholders for mode='autobalance'." },
+    "reference_cmd": { "type": "string", "description": "Optional healthy reference server command for mode='autobalance'." },
+    "rules_file": { "type": "string", "description": "Path to .card rules file when engine='ccg_dsl'." },
+    "patch_file": { "type": "string", "description": "Path to patch.json when engine='ccg_dsl'." },
+    "baseline_cache": { "type": "string", "description": "Optional fingerprint-checked baseline cache path." },
+    "budget_tier": {
+      "type": "string",
+      "enum": ["tiny", "fast_ci", "standard", "thorough", "research", "adaptive"],
+      "default": "adaptive"
+    },
+    "workers": { "type": "integer", "minimum": 1, "maximum": 64, "default": 4 },
+    "rpc_timeout_sec": { "type": "number", "minimum": 0.5, "maximum": 600, "default": 30.0 },
+    "seed": { "type": "integer", "minimum": 1, "default": 40001 },
+    "seeds": {
+      "type": "object",
+      "properties": {
+        "train": { "type": "integer", "minimum": 1 },
+        "holdout": { "type": "integer", "minimum": 1 },
+        "final": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "thresholds": {
+      "type": "object",
+      "properties": {
+        "max_first_player_dev": { "type": "number", "minimum": 0.01, "maximum": 0.45 },
+        "abs_max_first_player_dev": { "type": "number", "minimum": 0.02, "maximum": 0.49 },
+        "max_exploitability": { "type": "number", "minimum": 0.01, "maximum": 0.45 },
+        "max_exploit_increase": { "type": "number", "minimum": 0.0, "maximum": 0.45 },
+        "max_cross_version_exploit": { "type": "number", "minimum": 0.01, "maximum": 0.45 },
+        "max_otk_rate": { "type": "number", "minimum": 0.01, "maximum": 1.0 },
+        "min_entropy_drop": { "type": "number", "minimum": 0.05, "maximum": 1.0 }
+      },
+      "additionalProperties": false
+    },
+    "designer_target": {
+      "type": "object",
+      "properties": {
+        "target_p0_wr": { "type": "number", "minimum": 0.1, "maximum": 0.9 },
+        "target_entropy": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "target_avg_turns": { "type": "number", "minimum": 0.0, "maximum": 200.0 },
+        "max_edit_cost": { "type": "number", "minimum": 0.0, "maximum": 100.0 },
+        "max_param_delta_frac": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "max_turn_delta": { "type": "number", "minimum": 0.0, "maximum": 50.0 },
+        "min_preservation_score": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "preservation_weight": { "type": "number", "minimum": 0.0, "maximum": 5.0 }
+      },
+      "additionalProperties": false
+    },
+    "designer_policy": {
+      "type": "object",
+      "properties": {
+        "forbidden_changes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "protected_mechanics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "game_length_identity",
+              "strategy_diversity",
+              "second_player_compensation",
+              "no_new_threat",
+              "no_otk_regression"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "lo", "hi", "base"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "type": { "type": "string", "enum": ["float", "int"] },
+          "lo": { "type": "number" },
+          "hi": { "type": "number" },
+          "base": { "type": "number" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "autobalance": {
+      "type": "object",
+      "properties": {
+        "generations": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "lambda_pop": { "type": "integer", "minimum": 2, "maximum": 40 },
+        "pareto_verify_k": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "use_surrogate": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "output_dir": { "type": "string", "default": "verideck_out" },
+    "artifacts": {
+      "type": "object",
+      "properties": {
+        "json": { "type": "boolean", "default": true },
+        "pr_md": { "type": "boolean", "default": true },
+        "workbench_html": { "type": "boolean", "default": true },
+        "pareto_json": { "type": "boolean", "default": true }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

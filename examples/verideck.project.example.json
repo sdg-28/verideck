@@ -1,0 +1,41 @@
+{
+  "schema_version": "verideck.project.v1",
+  "project_name": "LoCM_TwoLane_ReleaseCheck",
+  "mode": "gate",
+  "engine": "external_stdio",
+  "label": "clean_patch_v1_2",
+  "base_cmd": "{python} {repo_root}/examples/locm_stdio_server.py --serve --variant baseline",
+  "patched_cmd": "{python} {repo_root}/examples/locm_stdio_server.py --serve --variant clean_patch",
+  "budget_tier": "adaptive",
+  "workers": 4,
+  "rpc_timeout_sec": 30.0,
+  "seed": 40001,
+  "thresholds": {
+    "max_first_player_dev": 0.08,
+    "abs_max_first_player_dev": 0.15,
+    "max_exploitability": 0.08,
+    "max_cross_version_exploit": 0.12
+  },
+  "designer_target": {
+    "target_p0_wr": 0.50,
+    "target_entropy": 0.70,
+    "max_param_delta_frac": 0.50,
+    "min_preservation_score": 0.50,
+    "preservation_weight": 0.25
+  },
+  "designer_policy": {
+    "forbidden_changes": [],
+    "protected_mechanics": [
+      "game_length_identity",
+      "strategy_diversity",
+      "no_new_threat"
+    ]
+  },
+  "output_dir": "../build/example_project_out",
+  "artifacts": {
+    "json": true,
+    "pr_md": true,
+    "workbench_html": true,
+    "pareto_json": true
+  }
+}
