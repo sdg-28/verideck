@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.8.0 End-to-End Live Combat Drills (真实研发事故全链路实战演练).
+VeriDeck v4.0.0 End-to-End Live Combat Drills (真实研发事故全链路实战演练).
 
 Executes 3 realistic production release-incident drills end-to-end with ZERO mocks:
   Drill 1 (CCG Balance Spreadsheet -> CI Block -> PR Audit -> Fix -> Re-Verify PASS):
@@ -294,7 +294,7 @@ def run_drill_3_polyglot_release_train(tmp: Path, workers: int) -> Dict[str, Any
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v3.8.0 Live Combat Drills (End-to-End Production Incident Suite)")
+    ap = argparse.ArgumentParser(description="VeriDeck v4.0.0 Live Combat Drills (End-to-End Production Incident Suite)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out", default=str(REPO_ROOT / "benchmarks" / "LIVE_COMBAT_DRILL_REPORT.md"))
     args = ap.parse_args()
@@ -313,7 +313,7 @@ def main() -> int:
     total_s = time.perf_counter() - t_all
 
     md = [
-        "# VeriDeck v3.8.0 Live Combat Drill Report (端到端实战演练报告)",
+        "# VeriDeck v4.0.0 Live Combat Drill Report (端到端实战演练报告)",
         "",
         f"- **Verdict**: **{sum(1 for r in results if r['status']=='PASS')}/{len(results)} DRILLS PASSED** | Total Wall Time = **`{total_s:.2f}s`** (`workers={workers}`, zero mocks, plain OS runtime).",
         "- **Scope**: Exercises 3 distinct languages/engines (**C++20 CCG Engine**, **Standalone C++20 5D Tactical Arena**, **Python Two-Lane LoCM-1.2**, and **Live Node.js ES-Module Combat Server**) through the unified `verideck` CLI (`table`, `gate`, `pr-comment`, `autobalance`).",

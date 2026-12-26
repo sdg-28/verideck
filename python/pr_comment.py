@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.8.0 Automated GitHub PR Balance Audit Comment & Step Summary Generator.
+VeriDeck v4.0.0 Automated GitHub PR Balance Audit Comment & Step Summary Generator.
 
 Converts any VeriDeck `patch_verify` JSON report (from C++20 `verideck_cli --verify-patch`
 or cross-language `python/external_sim_bridge.py`) + optional Pareto frontier JSON into a
@@ -30,7 +30,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-PR_COMMENT_VERSION = "3.8.0"
+PR_COMMENT_VERSION = "4.0.0"
 
 
 def _md_escape(text: Any) -> str:

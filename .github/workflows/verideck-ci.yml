@@ -61,6 +61,9 @@ jobs:
           python python/pr_comment.py build/ci_cpp_arena_gate.json --out-md build/ci_cpp_arena_pr.md --append-step-summary
           python python/external_auto_balance.py --self-test --workers 2
           python python/verideck_cli.py version
+          python python/sim_protocol.py --self-test
+          python python/project_config.py --self-test
+          python python/verideck_cli.py check-config examples/verideck.project.example.json
           python benchmarks/run_gate_ablation_bench.py --seeds 2 --workers 2 --out build/ci_gate_ablation.md
           python benchmarks/run_blind_suite_v38.py --smoke --workers 2 --out build/ci_blind_v38.md
           python benchmarks/run_live_combat_drill.py --workers 2 --out build/ci_live_drill.md

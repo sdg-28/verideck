@@ -1,4 +1,4 @@
-# VeriDeck v3.8.0 — Automated Balance Regression Testing for Competitive Games
+# VeriDeck v4.0.0 — Automated Balance Regression Testing for Competitive Games
 
 **面向对抗类游戏的自动化平衡回归测试基础设施（C++20 + Python）：在 CI 阶段通过多样化策略搜索（MAP-Elites）与红队反制（Best-Response PSRO）主动发现失衡组合、录制可复现反例见证并阻止失衡补丁合并。**
 
@@ -85,6 +85,10 @@
    - **5 档标准预算 + 两阶段自适应 CI 升级 (`python/external_sim_bridge.py`)**：标准化 `tiny` / `fast_ci` / `standard` / `thorough` / `research` 5 档预算，Stage 2a 新增低开销多样性针尖侦察（Cross-Version Diversity Needle Scout）与分层共享 CRN 对手调度（消除大候选池抽签噪声），并实现 `run_external_adaptive_gate`（`--budget-tier adaptive`：`fast_ci` 快筛，`PASS` 且触发不确定性信号时自动升级 `thorough`）；所有 `FAIL` 强制附带确定性可重放 `failure_witness`（覆盖率 **100%**）。
    - **3 独立未见品类 30 场景零调参盲测与 5 档预算曲线 (`benchmarks/run_blind_suite_v38.py`)**：独立生成器以不透明编号 `BLIND_01..30` 隔离标签，跨 `TaxLedger`（经济税收）、`HexDraft`（4 职业战术小队）与 `BidCraft`（暗标拍卖吃墩）3 品类 × 10 场景（24 漏洞跨 8 类机制 + 6 良性对照）零调参实测（详见 `benchmarks/BLIND_SUITE_V38_REPORT.md`）：**`fast_ci` Recall `23/24 (95.8%)` / FPR `0/6 (0.0%)`（均耗 `0.45s`）**、**`adaptive` Recall `24/24 (100.0%)` / FPR `0/6 (0.0%)`（均耗 `0.65s`，仅 17% 升级，比 `thorough` 快 40%）**、**`thorough` Recall `23/24 (95.8%)` / FPR `0/6 (0.0%)`（均耗 `1.09s`）**，5 档曲线覆盖 `tiny (88.9%, 0.18s)` 至 `research (100.0%, 2.07s)`。
    - **玩法保留驱动优化 + 机制策略与回滚守卫 (`python/external_auto_balance.py`, `python/pr_comment.py`)**：将 `mechanic_preservation_score` 直接纳入搜索目标与 3 维 `(Edit Cost × Balance Loss × Preservation)` Pareto 前沿，新增 `--min-preservation-score`、`--policy-json`（`forbidden_changes` 参数硬锁定 + `protected_mechanics` 机制不变量）与 `evaluate_patch_rollback_guard` 自动回滚拒绝机制。
+17. **v4.0.0 面向真实研发流程的产品化收口（统一配置 + 冻结协议 Schema/Doctor + 决策优先工作台）**：
+   - **统一声明式项目配置 (`verideck.project.v1` / `python/project_config.py`)**：通过单个 `verideck.project.json` 集中管理引擎命令、搜索预算档位、阈值、策划保留目标与机制策略、种子及产物路径，提供 `verideck init`、`verideck check-config`（6 类严格防拼错/占位符校验）与 `verideck run`（一键跑 `gate` / `autobalance` / `doctor`，详见示例 `examples/verideck.project.example.json` 与 `docs/schemas/verideck.project.v1.schema.json`）。
+   - **冻结外部模拟器协议 (`verideck.sim.v1`) 与协议诊断器 (`python/sim_protocol.py` / `verideck doctor`)**：发布正式 JSON Schema `docs/schemas/verideck.sim.v1.schema.json`，全语言模板（C++20 / Node.js / Go / Rust / Unity C# / Python LoCM）显式宣告 `protocol_version`，自动校验握手版本协商、确定性、回放见证、吞吐与超时/崩溃诊断（内置 4 类对抗性故障负测），并修复 `SubprocessSimAdapter` 对 `ax0`/`ax1` 与 `axes` 双口径行为特征的兼容。
+   - **决策优先型工作台与 JS 语法门禁 (`python/workbench.py` & `python/workbench_generator.py`)**：顶部新增 `00 / Designer Decision Brief` 直接给出失败原因、肇事构筑、可重放种子、推荐最小改动修复与搜索预算下界声明，补齐 `failure_witness` 全量回放兜底；并在自我对抗审查中发现并修复历史遗留的多处嵌入 JS `\n` 换行语法错误，现已将 `node --check` 纳入双工作台 `--self-test` 永久防回退。
 
 ## 快速开始
 
