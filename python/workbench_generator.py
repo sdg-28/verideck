@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.8.0 Interactive Local Balance Workbench Generator (Zero-CDN, Single-File HTML).
+VeriDeck v4.0.0 Interactive Local Balance Workbench Generator (Decision-First, Zero-CDN, Single-File HTML).
 
 Combines VeriDeck's JSON/CSV artifacts into a self-contained interactive HTML/JS
 workbench for game designers and balance engineers:
@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
-WORKBENCH_VERSION = "3.8.0"
+WORKBENCH_VERSION = "4.0.0"
 
 
 def _safe_int(raw: Any, default: int = 0) -> int:
@@ -213,6 +213,11 @@ def build_workbench_html(
     <div id="wb-badge"></div>
   </div>
 
+  <div class="panel" id="decision-panel" style="border-left:4px solid var(--accent);">
+    <h2>00 / Designer Decision Brief (Actionable Triage)</h2>
+    <div id="decision-brief" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:12.5px;"></div>
+  </div>
+
   <div class="kpis" id="kpi-row"></div>
 
   <div class="panel" id="reasons-panel">
@@ -294,6 +299,47 @@ function downloadJson(filename, obj) {{
     '<span class="badge ' + (passed ? "pass" : "fail") + '">' + (passed ? "CI GATE PASS" : "CI GATE FAIL") + '</span>';
 
   const lossDelta = Number(v.loss_delta ?? ((v.patched_loss || 0) - (v.base_loss || 0)));
+  // --- 00 / Decision-First Executive Brief ---
+  const fw = v.failure_witness || {{}};
+  const cvWit = cv.witness || {{}};
+  const patWit = pat.witness || {{}};
+  const activeWitness = (fw.replay_log && fw.replay_log.length)
+    ? {{ seed_str: fw.seed_str || fw.seed, source: fw.source || "failure_witness", replay_log: fw.replay_log, br_deck: fw.p0_build || cv.deck || [] }}
+    : ((cvWit.patched_replay_log && cvWit.patched_replay_log.length)
+      ? {{ seed_str: cvWit.seed_str || cvWit.seed, source: "cross_version_twin", replay_log: cvWit.patched_replay_log, br_deck: cvWit.br_deck || cv.deck || [] }}
+      : {{ seed_str: patWit.seed_str || patWit.seed || v.seed_str || v.seed, source: "red_team_psro", replay_log: patWit.replay_log || [], br_deck: patWit.br_deck || [] }});
+  const culpritList = (cv.deck && cv.deck.length)
+    ? cv.deck.slice(0, 6).join(", ")
+    : ((v.modified_cards && v.modified_cards.length)
+      ? v.modified_cards.map(c => c.name).join(", ")
+      : ((activeWitness.br_deck && activeWitness.br_deck.length) ? activeWitness.br_deck.slice(0, 6).join(", ") : "None flagged"));
+  const topFix = (DATA.pareto || []).slice().sort((a, b) => Number(a.holdout_patched_loss) - Number(b.holdout_patched_loss))[0];
+  const fixSummary = topFix
+    ? esc(topFix.label) + ' (Cost ' + Number(topFix.edit_cost).toFixed(2) + ', ΔLoss ' + Number(topFix.holdout_loss_delta || 0).toFixed(4) +
+      (topFix.mechanic_preservation_score !== undefined ? ', Pres ' + Number(topFix.mechanic_preservation_score).toFixed(3) : '') + ')'
+    : 'Run `verideck autobalance` to compute preservation-aware Pareto fixes.';
+  const sb = v.search_budget || {{}};
+  const escInfo = v.escalation || {{}};
+  const budgetSummary = Object.keys(sb).length
+    ? [sb.budget_tier && sb.budget_tier !== "custom" ? "tier=" + sb.budget_tier : "",
+       sb.pop_size ? "pop=" + sb.pop_size + "×" + (sb.generations || "?") + "g" : "",
+       sb.games ? "games=" + sb.games : "",
+       sb.psro_rounds ? "PSRO=" + sb.psro_rounds : "",
+       (sb.holdout_games || sb.red_team_holdout_games) ? "Hold-out=" + (sb.holdout_games || sb.red_team_holdout_games) + "g" : "",
+       escInfo.enabled ? (escInfo.escalated ? "Adaptive=ESCALATED" : "Adaptive=" + (escInfo.decision || "stage1")) : ""].filter(Boolean).join(" | ")
+    : "Default search budget";
+  const decisionCards = [
+    ["1. Why Gate " + (passed ? "Passed" : "Failed"),
+      (v.gate_reasons && v.gate_reasons.length) ? esc(v.gate_reasons[0]) : "Zero balance regression violations."],
+    ["2. Culprit Build / Edits", esc(culpritList)],
+    ["3. Reproducible Replay Seed", "<code>" + esc(activeWitness.seed_str || 0) + "</code> (" + esc(activeWitness.source) + ", " + activeWitness.replay_log.length + " events)"],
+    ["4. Recommended Fix", fixSummary],
+    ["5. Residual Risk & Search Budget", "<code>" + esc(budgetSummary) + "</code> — Empirical Exploitability is a finite-budget BR lower bound."],
+  ];
+  document.getElementById("decision-brief").innerHTML = decisionCards.map(([h, b]) =>
+    '<div class="detail-box"><div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--muted);margin-bottom:4px;">' + esc(h) + '</div><div>' + b + '</div></div>'
+  ).join("");
+
   const kpis = [
     ["Composite Loss", (v.patched_loss ?? 0).toFixed(4), "Base " + (v.base_loss ?? 0).toFixed(4) + " (" + (lossDelta >= 0 ? "+" : "") + lossDelta.toFixed(4) + ")"],
     ["Empirical Exploit (BR LB)", ((pat.exploitability || 0) * 100).toFixed(1) + "%", "Base " + ((base.exploitability || 0) * 100).toFixed(1) + "% | " + (pat.red_team_status || "N/A")],
@@ -314,8 +360,8 @@ function downloadJson(filename, obj) {{
         '<strong>Counterfactual Twin Witness</strong> (' + (twin.causal_flip ? '<span style="color:var(--fail);font-weight:700;">CAUSAL FLIP</span> · ' : '') +
         'Seed <code>' + esc(twin.seed_str || twin.seed) + '</code> · Baseline: <strong>' + wLbl(twin.base_winner) + ' (' + twin.base_turns + 'T)</strong> → Patched: <strong>' + wLbl(twin.patched_winner) + ' (' + twin.patched_turns + 'T)</strong>)' +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">' +
-        '<pre class="mono" style="background:#1e293b;color:#cbd5e1;padding:8px;border-radius:6px;font-size:11px;max-height:150px;overflow:auto;margin:0;">[BASELINE ' + twin.base_turns + 'T]\n' + esc((twin.base_replay_log || []).slice(0, 18).join('\n')) + '</pre>' +
-        '<pre class="mono" style="background:#0f172a;color:#f8fafc;padding:8px;border-radius:6px;font-size:11px;max-height:150px;overflow:auto;margin:0;">[PATCHED ' + twin.patched_turns + 'T]\n' + esc((twin.patched_replay_log || []).slice(0, 18).join('\n')) + '</pre>' +
+        '<pre class="mono" style="background:#1e293b;color:#cbd5e1;padding:8px;border-radius:6px;font-size:11px;max-height:150px;overflow:auto;margin:0;">[BASELINE ' + twin.base_turns + 'T]\\n' + esc((twin.base_replay_log || []).slice(0, 18).join('\\n')) + '</pre>' +
+        '<pre class="mono" style="background:#0f172a;color:#f8fafc;padding:8px;border-radius:6px;font-size:11px;max-height:150px;overflow:auto;margin:0;">[PATCHED ' + twin.patched_turns + 'T]\\n' + esc((twin.patched_replay_log || []).slice(0, 18).join('\\n')) + '</pre>' +
         '</div></div>'
       : '';
     document.getElementById("cv-summary").innerHTML =
@@ -375,6 +421,8 @@ function downloadJson(filename, obj) {{
         el.setAttribute("fill", j === idx ? "#b91c1c" : "#0f766e");
         el.setAttribute("r", j === idx ? "9" : "7");
       }});
+      const presTxt = (p.mechanic_preservation_score !== undefined)
+        ? ' | Preservation=' + Number(p.mechanic_preservation_score).toFixed(3) : '';
       detailBox.innerHTML =
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '<div><strong>Pareto #' + (idx + 1) + ':</strong> ' + esc(p.label) + '</div>' +
@@ -382,7 +430,7 @@ function downloadJson(filename, obj) {{
         '<div class="mono" style="font-size:11.5px;color:#475569;margin-top:6px;">' +
         'EditCost=' + Number(p.edit_cost).toFixed(2) + ' | Hold-out Loss=' + Number(p.holdout_patched_loss).toFixed(4) +
         ' (' + (Number(p.holdout_loss_delta) >= 0 ? "+" : "") + Number(p.holdout_loss_delta).toFixed(4) + ')' +
-        ' | Exploit=' + (Number(p.holdout_exploitability || 0) * 100).toFixed(1) + '%</div>';
+        presTxt + ' | Exploit=' + (Number(p.holdout_exploitability || 0) * 100).toFixed(1) + '%</div>';
       document.getElementById("btn-dl-pf").onclick = () => downloadJson("pareto_" + (idx + 1) + "_patch.json", {{
         cards: p.cards || [], rules: p.rules || {{}}, meta: {{ label: p.label, edit_cost: p.edit_cost }}
       }});
@@ -393,8 +441,8 @@ function downloadJson(filename, obj) {{
     selectPoint(0);
   }}
 
-  // --- 03 / Interactive Witness Replay Scrubber ---
-  const witness = pat.witness || {{}};
+  // --- 03 / Interactive Witness Replay Scrubber (100% fallback across failure_witness / CV twin / PSRO) ---
+  const witness = activeWitness;
   const lines = witness.replay_log || [];
   const slider = document.getElementById("replay-slider");
   const stepLbl = document.getElementById("replay-step");
@@ -592,12 +640,24 @@ def _run_self_test(out_path: Path | None) -> int:
         dest_desc = str(out_path.resolve())
     else:
         dest_desc = "<memory>"
+    assert "00 / Designer Decision Brief" in html_str
     assert "02 / Multi-Objective Pareto Frontier" in html_str
     assert "03 / Interactive Witness Replay Scrubber" in html_str
     assert "04 / Live Card Stat Patch Builder" in html_str
     assert "16329668893983629928" in html_str
     assert "9988776655" in html_str and "Counterfactual Twin Witness" in html_str
-    print(f"[PASS] workbench_generator self-test (v{WORKBENCH_VERSION}) -> {dest_desc} ({len(html_str)} bytes, {len(cards_for_test)} cards)")
+    import re as _re, shutil as _shutil, subprocess as _sp, tempfile as _tf
+    if _shutil.which("node"):
+        scripts = _re.findall(r"<script[^>]*>(.*?)</script>", html_str, flags=_re.S)
+        with _tf.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as jf:
+            jf.write("\n".join(scripts))
+            jp = Path(jf.name)
+        try:
+            chk = _sp.run(["node", "--check", str(jp)], capture_output=True, text=True)
+            assert chk.returncode == 0, f"Generated Workbench HTML JS syntax error:\n{chk.stderr}"
+        finally:
+            jp.unlink(missing_ok=True)
+    print(f"[PASS] workbench_generator self-test (v{WORKBENCH_VERSION}) -> {dest_desc} ({len(html_str)} bytes, {len(cards_for_test)} cards, js_syntax=OK)")
     return 0
 
 

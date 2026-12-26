@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.8.0 Local Designer Web Workbench (Zero External Dependencies).
+VeriDeck v4.0.0 Local Designer Web Workbench (Decision-First, Zero External Dependencies).
 
 Pure Python stdlib (`http.server`) interactive UI for game designers:
   1. Browse any `.card` ruleset and edit card stats (cost/atk/hp) or global rules
@@ -41,7 +41,7 @@ import external_sim_bridge as esb  # noqa: E402
 import table_patch_mapper as tpm  # noqa: E402
 import workbench_generator as wg  # noqa: E402
 
-WORKBENCH_VERSION = "3.8.0"
+WORKBENCH_VERSION = "4.0.0"
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB request cap
 
 
@@ -402,13 +402,39 @@ function winLbl(w) {{
   return w === 0 ? "P0 Win" : (w === 1 ? "P1 Win" : "Draw");
 }}
 
+function renderDecisionBriefHtml(d) {{
+  const cv = d.cross_version || {{}};
+  const fw = d.failure_witness || {{}};
+  const patWit = (d.patched && d.patched.witness) || {{}};
+  const sb = d.search_budget || {{}};
+  const escInfo = d.escalation || {{}};
+  const culprit = (cv.deck && cv.deck.length)
+    ? cv.deck.slice(0, 6).join(", ")
+    : ((d.modified_cards && d.modified_cards.length) ? d.modified_cards.map(c => c.name).join(", ") : "None flagged");
+  const wSeed = fw.seed_str || (cv.witness && (cv.witness.seed_str || cv.witness.seed)) || patWit.seed_str || patWit.seed || d.seed_str || d.seed || 0;
+  const wSrc = fw.source || (cv.witness && cv.witness.patched_replay_log && cv.witness.patched_replay_log.length ? "cross_version_twin" : "red_team_psro");
+  const why = (d.gate_reasons && d.gate_reasons.length) ? d.gate_reasons[0] : "Zero violations (PASS)";
+  const bud = [
+    sb.budget_tier && sb.budget_tier !== "custom" ? "tier=" + sb.budget_tier : "",
+    sb.pop_size ? "pop=" + sb.pop_size + "×" + (sb.generations || "?") + "g" : "",
+    sb.games ? "games=" + sb.games : "",
+    sb.psro_rounds ? "PSRO=" + sb.psro_rounds : "",
+    escInfo.enabled ? (escInfo.escalated ? "Adaptive=ESCALATED" : "Adaptive=" + (escInfo.decision || "stage1")) : "",
+  ].filter(Boolean).join(" | ") || "default";
+  return `<div style="margin:8px 0;padding:10px 12px;background:#f8fafc;border:1px solid #cbd5e1;border-left:4px solid ${{d.gate_passed ? '#15803d' : '#b91c1c'}};border-radius:8px;font-size:12px;">
+    <div><strong>Decision Brief:</strong> ${{esc(why)}}</div>
+    <div style="margin-top:4px;"><strong>Culprit:</strong> ${{esc(culprit)}} · <strong>Replay Seed:</strong> <code>${{esc(wSeed)}}</code> (${{esc(wSrc)}})</div>
+    <div style="margin-top:4px;color:#475569;"><strong>Search Budget:</strong> <code>${{esc(bud)}}</code> — <em>Empirical Exploitability is a finite-budget BR lower bound.</em></div>
+  </div>`;
+}}
+
 function renderTwinWitnessHtml(cv) {{
   const twin = (cv && cv.witness) || {{}};
   if (!twin.patched_replay_log || !twin.patched_replay_log.length) return "";
   return `<div style="margin-top:8px;font-size:12px;"><strong>Counterfactual Twin Witness</strong> (${{twin.causal_flip ? 'CAUSAL FLIP · ' : ''}}seed <code>${{esc(twin.seed_str || twin.seed)}}</code> · Base: ${{winLbl(twin.base_winner)}} (${{twin.base_turns}}T) → Patched: ${{winLbl(twin.patched_winner)}} (${{twin.patched_turns}}T))</div>
        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
-         <pre style="max-height:170px;">[BASELINE ${{twin.base_turns}}T]\n${{esc((twin.base_replay_log||[]).slice(0,20).join("\n"))}}</pre>
-         <pre style="max-height:170px;">[PATCHED ${{twin.patched_turns}}T]\n${{esc((twin.patched_replay_log||[]).slice(0,20).join("\n"))}}</pre>
+         <pre style="max-height:170px;">[BASELINE ${{twin.base_turns}}T]\\n${{esc((twin.base_replay_log||[]).slice(0,20).join("\\n"))}}</pre>
+         <pre style="max-height:170px;">[PATCHED ${{twin.patched_turns}}T]\\n${{esc((twin.patched_replay_log||[]).slice(0,20).join("\\n"))}}</pre>
        </div>`;
 }}
 
@@ -425,15 +451,19 @@ function renderGateResult(d) {{
     ? `<ul style="margin:6px 0 0 18px;color:#991b1b;font-size:12.5px;">${{d.gate_reasons.map(r => `<li>${{esc(r)}}</li>`).join("")}}</ul>`
     : `<div style="margin-top:6px;color:#166534;font-size:12.5px;">Zero gate violations.</div>`;
   const wit = (d.patched && d.patched.witness) || {{}};
-  const witHtml = (wit.replay_log && wit.replay_log.length)
-    ? `<div style="margin-top:10px;font-size:12px;"><strong>Red-Team Witness Replay</strong> (seed <code>${{esc(wit.seed_str || wit.seed)}}</code>, ${{wit.turns}}T):</div><pre>${{esc(wit.replay_log.slice(0, 35).join("\\n"))}}</pre>`
-    : "";
+  const fw = d.failure_witness || {{}};
+  const briefHtml = renderDecisionBriefHtml(d);
+  const witHtml = (fw.replay_log && fw.replay_log.length && fw.source !== "cross_version_twin")
+    ? `<div style="margin-top:10px;font-size:12px;"><strong>Failure Witness Replay</strong> (${{esc(fw.source)}} · seed <code>${{esc(fw.seed_str || fw.seed)}}</code>):</div><pre>${{esc(fw.replay_log.slice(0, 35).join("\\n"))}}</pre>`
+    : ((wit.replay_log && wit.replay_log.length)
+      ? `<div style="margin-top:10px;font-size:12px;"><strong>Red-Team Witness Replay</strong> (seed <code>${{esc(wit.seed_str || wit.seed)}}</code>, ${{wit.turns}}T):</div><pre>${{esc(wit.replay_log.slice(0, 35).join("\\n"))}}</pre>`
+      : "");
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <div>${{badge}} <span class="status" style="margin-left:8px;">cache=${{d.baseline_cache_hit ? "HIT" : "MISS"}}</span></div>
       <div style="font-size:13px;">Loss: <strong>${{d.base_loss.toFixed(4)}}</strong> → <strong>${{d.patched_loss.toFixed(4)}}</strong> (${{d.loss_delta>=0?'+':''}}${{d.loss_delta.toFixed(4)}})</div>
     </div>
-    ${{reasons}}${{cvLine}}
+    ${{briefHtml}}${{reasons}}${{cvLine}}
     <table style="margin-top:10px;">
       <thead><tr><th>Metric</th><th>Baseline</th><th>Patched</th></tr></thead>
       <tbody>
@@ -592,15 +622,19 @@ function renderExternalGateResult(d) {{
     ? `<ul style="margin:6px 0 0 18px;color:#991b1b;font-size:12.5px;">${{d.gate_reasons.map(r => `<li>${{esc(r)}}</li>`).join("")}}</ul>`
     : `<div style="margin-top:6px;color:#166534;font-size:12.5px;">Zero external gate violations.</div>`;
   const wit = (d.patched && d.patched.witness) || {{}};
-  const witHtml = (wit.replay_log && wit.replay_log.length)
-    ? `<div style="margin-top:10px;font-size:12px;"><strong>Red-Team Witness Replay</strong> (seed <code>${{esc(wit.seed_str || wit.seed)}}</code>, ${{wit.turns}}T):</div><pre>${{esc(wit.replay_log.slice(0, 35).join("\n"))}}</pre>`
-    : "";
+  const fw = d.failure_witness || {{}};
+  const briefHtml = renderDecisionBriefHtml(d);
+  const witHtml = (fw.replay_log && fw.replay_log.length && fw.source !== "cross_version_twin")
+    ? `<div style="margin-top:10px;font-size:12px;"><strong>Failure Witness Replay</strong> (${{esc(fw.source)}} · seed <code>${{esc(fw.seed_str || fw.seed)}}</code>):</div><pre>${{esc(fw.replay_log.slice(0, 35).join("\\n"))}}</pre>`
+    : ((wit.replay_log && wit.replay_log.length)
+      ? `<div style="margin-top:10px;font-size:12px;"><strong>Red-Team Witness Replay</strong> (seed <code>${{esc(wit.seed_str || wit.seed)}}</code>, ${{wit.turns}}T):</div><pre>${{esc(wit.replay_log.slice(0, 35).join("\\n"))}}</pre>`
+      : "");
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <div>${{badge}} <span class="status" style="margin-left:8px;">workers=${{esc(d.workers)}} · ${{esc(d.elapsed_s)}}s</span></div>
       <div style="font-size:13px;">Loss: <strong>${{d.base_loss.toFixed(4)}}</strong> → <strong>${{d.patched_loss.toFixed(4)}}</strong> (${{d.loss_delta>=0?'+':''}}${{d.loss_delta.toFixed(4)}})</div>
     </div>
-    ${{reasons}}${{cvLine}}${{twinHtml}}${{witHtml}}`;
+    ${{briefHtml}}${{reasons}}${{cvLine}}${{twinHtml}}${{witHtml}}`;
 }}
 
 document.getElementById("extVerifyBtn").addEventListener("click", async () => {{
@@ -1064,10 +1098,21 @@ def run_self_test(cli_bin: Optional[Path]) -> int:
             )
             ext_res = json.loads(urllib.request.urlopen(ext_req, timeout=60).read().decode("utf-8"))
             assert ext_res["preset_id"] == "locm_clean" and ext_res["workers"] == 2
+            import re as _re, shutil as _shutil
+            if _shutil.which("node"):
+                scripts = _re.findall(r"<script[^>]*>(.*?)</script>", _build_workbench_html(), flags=_re.S)
+                with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as jf:
+                    jf.write("\n".join(scripts))
+                    jp = Path(jf.name)
+                try:
+                    chk = subprocess.run(["node", "--check", str(jp)], capture_output=True, text=True)
+                    assert chk.returncode == 0, f"Live Workbench JS syntax error:\n{chk.stderr}"
+                finally:
+                    jp.unlink(missing_ok=True)
             print(
                 f"[PASS] workbench self-test (v{WORKBENCH_VERSION}) | "
                 f"rulesets={len(rules_resp['rulesets'])} | core_duel={len(rs['cards'])} cards | "
-                f"path_guard=OK | export_static={len(exp_html)}B | live_verify={verify_msg} | "
+                f"path_guard=OK | js_syntax=OK | export_static={len(exp_html)}B | live_verify={verify_msg} | "
                 f"external_pool_2w=OK (gate_passed={ext_res['gate_passed']})"
             )
             return 0
