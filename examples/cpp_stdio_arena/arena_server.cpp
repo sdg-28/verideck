@@ -193,7 +193,7 @@ std::vector<int> extract_int_array(const std::string& line, const std::string& k
 
 std::string handle_info(const PatchKnobs& knobs) {
     std::ostringstream oss;
-    oss << "{\"name\":\"" << json_escape(knobs.label)
+    oss << "{\"protocol_version\":\"verideck.sim.v1\",\"name\":\"" << json_escape(knobs.label)
         << "\",\"build_size\":4,\"allow_duplicates\":false,\"max_copies\":1,\"catalog\":[";
     for (std::size_t i = 0; i < kRoster.size(); ++i) {
         const auto& h = kRoster[i];

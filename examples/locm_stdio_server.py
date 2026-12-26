@@ -406,6 +406,7 @@ def serve_stdio(variant: str) -> int:
         for c in pool
     ]
     info_payload = {
+        "protocol_version": "verideck.sim.v1",
         "name": f"LoCM_TwoLane_{variant}",
         "build_size": 10,
         "allow_duplicates": True,

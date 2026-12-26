@@ -1,4 +1,10 @@
-# VeriDeck External Telemetry Protocol (`verideck.telemetry.v1`)
+# VeriDeck External Protocols (`verideck.telemetry.v1` / `verideck.sim.v1` / `verideck.project.v1`)
+
+> **v4.0.0 冻结 Schema 与协议诊断工具**：
+> - 实时外部战斗服 JSON-Stdio 线协议 Schema：[verideck.sim.v1.schema.json](schemas/verideck.sim.v1.schema.json)（所有 SDK 模板均显式宣告 `"protocol_version": "verideck.sim.v1"`，并通过 `python python/verideck_cli.py doctor --cmd "..."` 一键检测握手、确定性、回放见证、吞吐与优雅退出）
+> - 统一项目配置 Schema：[verideck.project.v1.schema.json](schemas/verideck.project.v1.schema.json)（通过 `verideck init` / `verideck check-config` / `verideck run` 驱动端到端门禁、自动调平与协议自检）
+
+## A. 离线对局遥测协议 (`verideck.telemetry.v1`)
 
 任何外部双人对战游戏引擎（Unity / Unreal / 自研无头服务器 / 棋牌模拟器 / 格斗与 MOBA 对战服）只需按本协议导出 JSON 遥测文件，即可零改造直接接入 `python/analyze_report.py`，自动获得：
 

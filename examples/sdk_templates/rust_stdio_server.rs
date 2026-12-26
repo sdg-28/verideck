@@ -1,4 +1,4 @@
-// VeriDeck v3.7.1 Polyglot SDK Template — Zero-Crate Rust JSON-Stdio Combat Server
+// VeriDeck v4.0.0 Polyglot SDK Template — Zero-Crate Rust JSON-Stdio Combat Server (`verideck.sim.v1`)
 // Compile: rustc -O examples/sdk_templates/rust_stdio_server.rs -o rust_arena
 // Run    : python python/verideck_cli.py gate \
 //            --base-cmd "./rust_arena --synergy-mult 1.05" \
@@ -64,7 +64,7 @@ fn main() {
         if line.trim().is_empty() { continue; }
 
         if line.contains("\"op\":\"info\"") || line.contains("\"op\": \"info\"") {
-            let info = r#"{"name":"RustArena_v1.0","build_size":3,"allow_duplicates":false,"max_copies":1,"catalog":[{"id":0,"name":"Bastion","cost":3,"role":"tank","axes":[3,0]},{"id":1,"name":"Sentinel","cost":2,"role":"tank","axes":[2,0]},{"id":2,"name":"Railgun","cost":3,"role":"dps","axes":[3,1]},{"id":3,"name":"Ranger","cost":2,"role":"dps","axes":[2,1]},{"id":4,"name":"Chrono","cost":4,"role":"mage","axes":[4,1]},{"id":5,"name":"Cleric","cost":3,"role":"heal","axes":[3,0]}]}"#;
+            let info = r#"{"protocol_version":"verideck.sim.v1","name":"RustArena_v1.0","build_size":3,"allow_duplicates":false,"max_copies":1,"catalog":[{"id":0,"name":"Bastion","cost":3,"role":"tank","axes":[3,0]},{"id":1,"name":"Sentinel","cost":2,"role":"tank","axes":[2,0]},{"id":2,"name":"Railgun","cost":3,"role":"dps","axes":[3,1]},{"id":3,"name":"Ranger","cost":2,"role":"dps","axes":[2,1]},{"id":4,"name":"Chrono","cost":4,"role":"mage","axes":[4,1]},{"id":5,"name":"Cleric","cost":3,"role":"heal","axes":[3,0]}]}"#;
             let _ = writeln!(out, "{}", info);
             let _ = out.flush();
         } else if line.contains("\"op\":\"simulate\"") || line.contains("\"op\": \"simulate\"") {

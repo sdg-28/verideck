@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * VeriDeck v3.7.1 Polyglot SDK Template — Zero-Dependency Node.js JSON-Stdio Combat Server.
+ * VeriDeck v4.0.0 Polyglot SDK Template — Zero-Dependency Node.js JSON-Stdio Combat Server (`verideck.sim.v1`).
  *
  * Plugs directly into VeriDeck's `SubprocessSimAdapter` / `SubprocessSimPool` & `verideck gate`
  * over newline-delimited stdin/stdout JSON (diagnostics on stderr).
@@ -166,6 +166,7 @@ rl.on("line", (line) => {
   if (req.op === "info") {
     process.stdout.write(
       JSON.stringify({
+        protocol_version: "verideck.sim.v1",
         name: label,
         build_size: 4,
         allow_duplicates: false,

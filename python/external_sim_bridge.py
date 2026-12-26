@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v3.8.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol, 5-Tier Adaptive Escalation & Multi-Process Pool).
+VeriDeck v4.0.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,7 +36,8 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "3.8.0"
+BRIDGE_VERSION = "4.0.0"
+SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 
 
 @dataclass
@@ -1382,6 +1383,14 @@ class SubprocessSimAdapter(ExternalGameAdapter):
         self._start_process()
 
         info = self._rpc({"op": "info"})
+        self._raw_info = info
+        proto = info.get("protocol_version")
+        if proto is not None and str(proto) != SIM_PROTOCOL_VERSION:
+            self.close()
+            raise RuntimeError(
+                f"Incompatible simulator protocol_version {proto!r}; expected {SIM_PROTOCOL_VERSION!r}"
+            )
+        self.protocol_version = str(proto or SIM_PROTOCOL_VERSION)
         self._name = label_override or str(info.get("name", "SubprocessSim"))
         self.build_size = int(info.get("build_size", 4))
         self.allow_duplicates = bool(info.get("allow_duplicates", False))
@@ -1399,6 +1408,8 @@ class SubprocessSimAdapter(ExternalGameAdapter):
             axes = item.get("axes")
             if isinstance(axes, list) and len(axes) >= 2:
                 ax0, ax1 = float(axes[0]), float(axes[1])
+            elif "ax0" in item and "ax1" in item:
+                ax0, ax1 = float(item["ax0"]), float(item["ax1"])
             else:
                 ax0 = cost
                 ax1 = 1.0 if role.lower() in ("dps", "assassin", "aggro", "burst") else 0.0

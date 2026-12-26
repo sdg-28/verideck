@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verideck.dev/schemas/verideck.sim.v1.schema.json",
+  "title": "VeriDeck External Simulator JSON-Stdio Protocol (verideck.sim.v1)",
+  "description": "Newline-delimited JSON-Lines RPC wire contract between VeriDeck SubprocessSimAdapter/SubprocessSimPool and any external game combat server.",
+  "type": "object",
+  "$defs": {
+    "CatalogItem": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string", "minLength": 1 },
+        "ax0": { "type": "number", "description": "Primary MAP-Elites behavioral axis coordinate (e.g. role/faction/cost)." },
+        "ax1": { "type": "number", "description": "Secondary MAP-Elites behavioral axis coordinate (e.g. speed/curve/interest)." },
+        "axes": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Alternative 2-element [ax0, ax1] behavioral descriptor array."
+        },
+        "cost": { "type": "number" },
+        "role": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "InfoRequest": {
+      "type": "object",
+      "required": ["op"],
+      "properties": {
+        "op": { "const": "info" }
+      },
+      "additionalProperties": false
+    },
+    "InfoResponse": {
+      "type": "object",
+      "required": ["name", "build_size", "catalog"],
+      "properties": {
+        "protocol_version": {
+          "type": "string",
+          "const": "verideck.sim.v1",
+          "description": "Recommended explicit wire protocol version tag."
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "build_size": { "type": "integer", "minimum": 1 },
+        "allow_duplicates": { "type": "boolean", "default": false },
+        "max_copies": { "type": "integer", "minimum": 1, "default": 1 },
+        "axis_names": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "catalog": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/CatalogItem" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "SimulateRequest": {
+      "type": "object",
+      "required": ["op", "build_p0", "build_p1", "seed"],
+      "properties": {
+        "op": { "const": "simulate" },
+        "build_p0": { "type": "array", "minItems": 1, "items": { "type": "integer" } },
+        "build_p1": { "type": "array", "minItems": 1, "items": { "type": "integer" } },
+        "seed": { "type": "integer", "minimum": 0 },
+        "record_replay": { "type": "boolean", "default": false }
+      },
+      "additionalProperties": false
+    },
+    "SimulateResponse": {
+      "type": "object",
+      "required": ["winner", "turns"],
+      "properties": {
+        "winner": { "type": "integer", "enum": [-1, 0, 1], "description": "0=P0 win, 1=P1 win, -1=draw" },
+        "turns": { "type": "integer", "minimum": 1 },
+        "fast_otk": { "type": "boolean", "default": false },
+        "infinite_loop": { "type": "boolean", "default": false },
+        "replay_log": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Required to be non-empty when record_replay=true so failures remain 100% replayable."
+        }
+      },
+      "additionalProperties": true
+    },
+    "QuitRequest": {
+      "type": "object",
+      "required": ["op"],
+      "properties": { "op": { "const": "quit" } },
+      "additionalProperties": false
+    }
+  }
+}

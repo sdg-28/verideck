@@ -1,4 +1,4 @@
-// VeriDeck v3.7.1 Polyglot SDK Template — Unity / .NET C# Headless JSON-Stdio Combat Server
+// VeriDeck v4.0.0 Polyglot SDK Template — Unity / .NET C# Headless JSON-Stdio Combat Server (`verideck.sim.v1`)
 // Zero third-party NuGet dependencies (uses System.Text.Json from .NET 6/8+ or Unity headless batchmode).
 //
 // Build & Run (.NET 8 console app):
@@ -51,7 +51,7 @@ namespace VeriDeckSdkTemplate
                     var items = new List<object>();
                     foreach (var h in Catalog)
                         items.Add(new { id = h.Id, name = h.Name, cost = h.Cost, role = h.Role, axes = new[] { (double)h.Cost, h.Role == "dps" ? 1.0 : 0.0 } });
-                    Console.WriteLine(JsonSerializer.Serialize(new { name = label, build_size = 3, allow_duplicates = false, max_copies = 1, catalog = items }));
+                    Console.WriteLine(JsonSerializer.Serialize(new { protocol_version = "verideck.sim.v1", name = label, build_size = 3, allow_duplicates = false, max_copies = 1, catalog = items }));
                     Console.Out.Flush();
                 }
                 else if (op == "simulate")
