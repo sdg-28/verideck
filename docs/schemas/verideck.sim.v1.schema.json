@@ -68,7 +68,35 @@
         "build_p0": { "type": "array", "minItems": 1, "items": { "type": "integer" } },
         "build_p1": { "type": "array", "minItems": 1, "items": { "type": "integer" } },
         "seed": { "type": "integer", "minimum": 0 },
+        "seed_str": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Exact decimal string representation of 63/64-bit integer seed (prevents IEEE-754 53-bit truncation in JS/Lua hosts)."
+        },
         "record_replay": { "type": "boolean", "default": false }
+      },
+      "additionalProperties": false
+    },
+    "SimulateBatchRequest": {
+      "type": "object",
+      "required": ["op", "matches"],
+      "properties": {
+        "op": { "const": "simulate_batch" },
+        "matches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["build_p0", "build_p1", "seed"],
+            "properties": {
+              "build_p0": { "type": "array", "minItems": 1, "items": { "type": "integer" } },
+              "build_p1": { "type": "array", "minItems": 1, "items": { "type": "integer" } },
+              "seed": { "type": "integer", "minimum": 0 },
+              "seed_str": { "type": "string", "pattern": "^-?[0-9]+$" },
+              "record_replay": { "type": "boolean", "default": false }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "additionalProperties": false
     },

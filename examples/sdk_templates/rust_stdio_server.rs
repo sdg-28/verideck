@@ -1,4 +1,4 @@
-// VeriDeck v4.0.0 Polyglot SDK Template — Zero-Crate Rust JSON-Stdio Combat Server (`verideck.sim.v1`)
+// VeriDeck v4.1.0 Polyglot SDK Template — Zero-Crate Rust JSON-Stdio Combat Server (`verideck.sim.v1`)
 // Compile: rustc -O examples/sdk_templates/rust_stdio_server.rs -o rust_arena
 // Run    : python python/verideck_cli.py gate \
 //            --base-cmd "./rust_arena --synergy-mult 1.05" \

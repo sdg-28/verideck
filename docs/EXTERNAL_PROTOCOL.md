@@ -83,10 +83,13 @@ python python/analyze_report.py examples/external_moba_telemetry.json --html mob
      {"name":"MyGame_v1.0","build_size":4,"allow_duplicates":false,"max_copies":1,"catalog":[{"id":0,"name":"Iron Vanguard","cost":2,"role":"tank","axes":[2.0,0.0]}]}
      ```
 2. **确定性单局模拟 (`simulate`)**
-   - VeriDeck -> 战斗服：`{"op":"simulate","build_p0":[0,1,2,3],"build_p1":[4,5,6,7],"seed":123456789,"record_replay":false}`
+   - VeriDeck -> 战斗服：`{"op":"simulate","build_p0":[0,1,2,3],"build_p1":[4,5,6,7],"seed":123456789,"seed_str":"123456789","record_replay":false}`
    - 战斗服 -> VeriDeck：`{"winner":0,"turns":5,"fast_otk":false,"infinite_loop":false,"replay_log":[]}`
-   - 说明：`winner` 为 `0`（P0 胜）、`1`（P1 胜）或 `-1`（平局）；相同 `(build_p0, build_p1, seed)` 必须确定性复现。
-3. **优雅退出 (`quit`)**
+   - 说明：`winner` 为 `0`（P0 胜）、`1`（P1 胜）或 `-1`（平局）；`seed_str` 提供精确 63/64-bit 十进制种子字符串（防止 JS/Lua 宿主的 IEEE-754 53-bit 精度截断）；相同 `(build_p0, build_p1, seed)` 必须确定性复现。
+3. **可选批量模拟 (`simulate_batch`)**
+   - VeriDeck -> 战斗服：`{"op":"simulate_batch","matches":[{"build_p0":[0,1],"build_p1":[2,3],"seed":1,"seed_str":"1","record_replay":false}]}`
+   - 战斗服 -> VeriDeck：`{"results":[{"winner":0,"turns":5,"fast_otk":false,"infinite_loop":false,"replay_log":[]}]}`
+4. **优雅退出 (`quit`)**
    - VeriDeck -> 战斗服：`{"op":"quit"}`
 
 ## 健壮性与超时保护
