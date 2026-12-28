@@ -120,6 +120,13 @@ if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch'
   python python/replay_bundle.py verify-provenance replay_bundle.json --attestation replay_bundle.json.attestation.jsonl --repo sdg-28/verideck
   ```
 
+**GitHub Actions 实跑结果（v6.0.0，HEAD `ed69185`；证据见 `docs/NEXT_STEPS.md` §4）**：
+
+- run `52292874892`（push `main`）与 `52293925872`（push tag `v6.0.0`）均 **success**：quick ubuntu/windows、`template-compile`（C#/Go/Rust 真编译 + doctor 全部 PASS）、`provenance-attest`（attestation 发布 + `gh attestation verify` + `verify-provenance`）全绿；quick ubuntu artifact `summary.json` 为 `result=PASS, passed=35, failed=0, skipped=0`。
+- run `52294040551`（`workflow_dispatch full=true`）**success**：`release-verify-full` job 实测 `result=PASS, passed=46, failed=0, skipped=0`（`--skip-canonical`，含 `essence-wars==0.12.0` 与慢基准）。
+- 首次实跑（run `52291596147` / `52291608848`）真实暴露两类缺陷并已修复：① `template-compile` 的 doctor `robustness` 探针发现 Go/Rust 未知 op 无错误帧、C# 畸形 JSON 未捕获异常（已补全错误帧处理）；② replay 跳过用例假设 runner 无 `gh`（改为显式空 PATH 模拟）。修复提交 `ed69185`。
+- 仍保留的边界：`template-compile`/`provenance-attest`/full job 仅 `ubuntu-latest`；full job 由手动 dispatch 验证（未等待夜间 schedule 自然触发）。
+
 ## 6. 给作者的后续建议（可选增强）
 
 > v6.0.0 的 `verify_release.py` 已接入 `python-holdout-parity-tests`、`sdk-certification`、`node-template-certification`、`autobalance-perf-parity` 四步，但**未**把 C#/Go/Rust 模板编译放进快速执行图（由独立 `template-compile` CI job 承担，避免本机无工具链/时长膨胀）；可选增强如下：

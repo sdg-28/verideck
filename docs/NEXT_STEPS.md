@@ -5,7 +5,7 @@
 ## 0. 版本快照
 
 - **发布版本**：`v6.0.0`（SemVer MAJOR；基线 `v5.2.0`）
-- **提交 / 标签**：发布提交（annotated tag `v6.0.0` 即发布树，`git show v6.0.0` 可核对；完整 SHA 与 CI run 记录见 §4）/ `v6.0.0`
+- **提交 / 标签**：`2f5e95a`（release）→ `ed69185`（CI 首跑修复，最终发布树）；annotated tag `v6.0.0`（tag object `fbbc0fd` → commit `ed69185`；`git show v6.0.0` 可核对）
 - **仓库 / 分支**：`https://github.com/sdg-28/verideck` `main`
 - **更新日期**：2026-12-28
 - **缓存格式**：`cache_format_version = 4.1.0`（未改）
@@ -156,7 +156,26 @@
 
 ## 4. GitHub Actions CI 实跑与回填
 
-**本地无工具链/无 gh 的 CI 专属步骤（`template-compile` 的 C#/Go/Rust 真编译与 `provenance-attest` 的在线验签）在 push 后由 GitHub Actions 首跑验证；真实 run ID / URL / 各 job 结论在 CI 完成后回填至本节（禁止编造）。**
+### 首次实跑：真实暴露 2 类失败并修复（commit `2f5e95a`）
+
+- 首跑 run（main `52291596147`、tag `52291608848`，均 **FAIL**）：
+  - `release-verify` ubuntu + windows：`python-replay-bundle-tests` 失败（本地 96 checks，CI 94 passed / 2 failed）。根因：`verify-provenance` 的跳过用例假设运行环境无 `gh`，但 GitHub hosted runner 自带未认证的 `gh` CLI，CLI 走在线校验分支返回 exit 1（提示缺少 `GH_TOKEN`），而非预期的 exit 3 skipped。修复：`python/test_replay_bundle.py` 用空目录覆盖 `PATH`（并移除 `GH_TOKEN`）显式模拟 `gh` 缺失；本地复跑 **96 checks PASS**。这是测试环境假设缺陷，不是 provenance 实现缺陷。
+  - `template-compile`：C#/Go/Rust 三语言**编译全部成功**（`compile_rc=0`），但 v6.0.0 新增的 doctor `robustness` 探针失败：Go/Rust 对未知 op 不返回错误帧（客户端 1.5s 超时）；C# 对畸形 JSON 未捕获 `JsonException`（进程异常退出 -6）；Go 畸形 JSON 错误帧未做 JSON 转义。修复：Go 增加 `default` 未知 op 错误帧 + `json.Marshal` 构造畸形 JSON 错误帧；Rust 对未知 op / 非法 JSON 均返回合法 `{"error":...}` 帧并保持循环；C# `try/catch JsonException` 输出 error 帧并继续响应；Node 模板原本已合规。
+  - `provenance-attest` 首跑即 **SUCCESS**（OIDC 权限、`actions/attest-build-provenance@v4`、`gh attestation verify`、`verify-provenance` rc=0 全链路通过；artifact `provenance-attest-52291596147`）。
+- 修复提交：`ed69185`（`fix(v6.0.0): CI first-run fixes for polyglot template robustness and provenance skip test`，4 文件 +36/−3）。
+
+### 最终实跑记录（HEAD `ed69185`，annotated tag `v6.0.0` 指向该提交）
+
+| Run ID / URL | 触发 | 结果 | Jobs（GitHub Actions 实测） |
+|---|---|---|---|
+| [52292874892](https://github.com/sdg-28/verideck/actions/runs/52292874892) | push `main` | **success** | quick ubuntu **success**（artifact `summary.json`：`result=PASS, passed=35, failed=0, skipped=0`，35 步含条件步骤 `cmake-configure`）；quick windows **success**；template-compile **success**；provenance-attest **success**；full skipped（按设计仅 schedule/dispatch） |
+| [52293925872](https://github.com/sdg-28/verideck/actions/runs/52293925872) | push tag `v6.0.0` | **success** | quick ubuntu **success**；quick windows **success**；template-compile **success**；provenance-attest **success**；full skipped（按设计） |
+| [52294040551](https://github.com/sdg-28/verideck/actions/runs/52294040551) | workflow_dispatch（`full=true`，`main`） | **success** | **Full release verification success**（`--skip-canonical`，artifact `release-verify-full-52294040551`：`result=PASS, passed=46, failed=0, skipped=0`，46 步含条件 `cmake-configure`；安装 `essence-wars==0.12.0` 并跑慢基准）；quick ubuntu/windows、template-compile、provenance-attest 亦全部 **success** |
+
+- **模板真编译取证**（run 52292874892 的 `template-compile-Linux` artifact，`template_compile_summary.json`）：`result=PASS`，`elapsed_s=17.98`；C# `dotnet` SDK 编译 `compile_rc=0` + `doctor_passed=true`；Go `go1.26.12 linux/amd64` `compile_rc=0` + `doctor_passed=true`；Rust `rustc 1.101.0` `compile_rc=0` + `doctor_passed=true`；静态 `check-templates` PASS。
+- **Provenance 在线验签取证**（run 52292874892 的 `provenance-attest-52292874892` artifact）：包含 `replay_bundle.attested.json`、`replay_bundle.json`、`replay_bundle.json.attestation.jsonl`、`report.json`；job 内 `gh attestation verify ... -R sdg-28/verideck` 与 `verify-provenance` 均通过。
+- **历史失败 run 保留链接**：[52291596147](https://github.com/sdg-28/verideck/actions/runs/52291596147)（main `2f5e95a`）与 [52291608848](https://github.com/sdg-28/verideck/actions/runs/52291608848)（tag `2f5e95a` 首次指向，后经 `git tag -fa` 移到 `ed69185` 并强推 tag），如实记录首次失败与修复过程。
+- **诚实边界**：full job 按 workflow 设计只在 `ubuntu-latest` 运行（双平台 quick 另由 ubuntu/windows matrix 覆盖）；本轮以 `workflow_dispatch full=true` 手动实跑验证同一 `if` 条件与全量执行图，未等待夜间 schedule 自然触发；`template-compile` 与 `provenance-attest` 仅 ubuntu 覆盖。
 
 ## 5. 独立对抗性审查（不得自审）
 
