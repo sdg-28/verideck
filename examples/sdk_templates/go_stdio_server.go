@@ -1,4 +1,4 @@
-// VeriDeck v4.2.0 Polyglot SDK Template — Stdlib Go JSON-Stdio Combat Server (`verideck.sim.v1`)
+// VeriDeck v5.0.0 Polyglot SDK Template — Stdlib Go JSON-Stdio Combat Server (`verideck.sim.v1`)
 // Build: go build -o go_arena examples/sdk_templates/go_stdio_server.go
 // Run  : python python/verideck_cli.py gate \
 //          --base-cmd "./go_arena -synergy-mult 1.05" \

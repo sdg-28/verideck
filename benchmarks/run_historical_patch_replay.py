@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.2.0 Historical Balance Patch Replay Benchmark (`verideck.sim.v1`).
+VeriDeck v5.0.0 Historical Balance Patch Replay Benchmark (`verideck.sim.v1`).
 
 Models 6 competitive CCG / auto-battler balance scenarios as a completely symmetric,
 deterministic multi-round board combat simulator (16 named cards, 5-card decks, mana curve,
@@ -59,7 +59,7 @@ import external_auto_balance as eab  # noqa: E402
 import external_sim_bridge as esb  # noqa: E402
 import sim_protocol as sp_doc  # noqa: E402
 
-BENCH_VERSION = "4.2.0"
+BENCH_VERSION = "5.0.0"
 PROTOCOL_VERSION = "verideck.sim.v1"
 
 # 16 balanced cards with tightly equalized post-nerf baseline power across 4 archetypes.

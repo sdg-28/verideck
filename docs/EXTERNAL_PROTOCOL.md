@@ -127,3 +127,5 @@ python python/analyze_report.py stdio_gate.json --html stdio_gate.html
 python benchmarks/run_locm_case_study.py --workers 4
 python examples/run_cpp_stdio_gate.py --workers 4 --ipc-bench-matches 1000
 ```
+
+**v5.0.0 真实开源引擎参考实现（第三方非自研）**：`examples/essence_wars_stdio_server.py` 把开源卡牌对战引擎 Essence-Wars（MIT，PyPI `essence-wars==0.12.0`）接入本协议；`verideck doctor`、`verideck gate` 与 `benchmarks/run_essence_wars_case_study.py` 可直接使用（安装与映射说明见 `docs/ESSENCE_WARS_INTEGRATION.md`，实测见 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`）。

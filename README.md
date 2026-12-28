@@ -1,4 +1,4 @@
-# VeriDeck v4.2.0 — Automated Balance Regression Testing for Competitive Games
+# VeriDeck v5.0.0 — Automated Balance Regression Testing for Competitive Games
 
 **面向对抗类游戏的自动化平衡回归测试基础设施（C++20 + Python）：在 CI 阶段通过多样化策略搜索（MAP-Elites）与红队反制（Best-Response PSRO）主动发现失衡组合、录制可复现反例见证并阻止失衡补丁合并。**
 
@@ -19,11 +19,12 @@
 | **任意外部战斗模拟器** (`python/external_sim_bridge.py`) | **零 DSL 桥接 + 自动调平** | 支持 Python `ExternalGameAdapter`、跨语言 `SubprocessSimAdapter` / 多进程持久池 **`SubprocessSimPool`**（零胶水 CLI `exit 0/2` + `1w == Nw` 含双生见证比特级一致）、**双生反事实见证回放**、GitHub PR 审计报告 (`pr_comment.py`) 与通用连续/离散多目标自动调平 (`external_auto_balance.py`) |
 | **五子棋 / 连珠** (`--engine gomoku`) | **原生引擎适配** | 基于 `TwoPlayerGame` / `HasRolloutPolicy` 概念，支持 Renju/Swap1/Pro 与规则参数扫描 |
 | **外部 PvP / MOBA / LoCM 遥测** | **统计审计接入** | 通过 `verideck.telemetry.v1` / CSV 导入，提供 BT-MM、座位均衡 EB、$\alpha$-Rank、BH-FDR 与离线 SVG 报告 |
+| **真实开源卡牌对战引擎 Essence-Wars 0.12.0** (v5.0.0) | **首个第三方真实引擎接入** | `examples/essence_wars_stdio_server.py` 以零核心改动接入 `verideck.sim.v1`（12 个真实牌组为 catalog，`build_size=1`）；`verideck doctor` 6/6 PASS、真实牌组遥测审计与真实规则/策略门禁实测见 `docs/ESSENCE_WARS_INTEGRATION.md` 与 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`（诚实地界见下） |
 
 > **边界与局限声明（Honest Scope & Limitations）**：
 > 1. **经验可利用度是有限预算下界**：报告中的 `Empirical Exploitability (Finite-Budget BR Lower Bound)` 取决于具体的搜索种群、代数、PSRO 轮数、MCTS 迭代次数与 Hold-out 局数（详见 JSON/PR 报告中的 `search_budget` 字段）；`0.0%` 仅表示在给定预算内未搜出显著克制策略，**不等同于博弈论意义下证明零可利用度**。
 > 2. **辅助回归门禁，不替代真人试玩与策划判断**：自动调平仅在显式策划约束（`--max-param-delta-frac`、`--max-turn-delta`、改动成本与 `mechanic_preservation_score` 审计）下生成候选补丁，无法直接衡量趣味性、打击感与长期玩家心理。
-> 3. **真实商业泛化边界**：内置 9 套规则原型、C++20 竞技场、LoCM-1.2 与跨 3 品类盲测集（`TaxLedger` / `HexDraft` / `BidCraft`）均为可控研究/工程基准（辅以 FIDE 2020–2024 168 盘真实公开锦标赛数据验证统计估计核）；面向真实商业线上游戏的泛化能力仍需接入项目方自己的生产战斗服、历史版本补丁与真实玩家卡组分布。
+> 3. **真实商业泛化边界**：内置 9 套规则原型、C++20 竞技场、LoCM-1.2 与跨 3 品类盲测集（`TaxLedger` / `HexDraft` / `BidCraft`）均为可控研究/工程基准（辅以 FIDE 2020–2024 168 盘真实公开锦标赛数据验证统计估计核）。**v5.0.0 起已接入第一个非自研真实开源卡牌对战引擎 Essence-Wars 0.12.0（MIT，`docs/ESSENCE_WARS_INTEGRATION.md`）**：经 `verideck.sim.v1` 驱动其 12 个真实牌组完成 `verideck doctor`、`verideck.telemetry.v1` meta 审计与真实规则/策略门禁实测（`benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`），并据此如实披露该引擎公开 API **无卡牌/牌组编辑与数值补丁 hook**、本案例仅覆盖"真实引擎真实内容 + 引擎原生开关（规则模式 `essence_duel`/`attrition`、内置 bot `greedy`/`random`）"、`axes` 为适配器实测校正描述符而非引擎元数据、构筑空间仅 12 个单牌组，以及门禁在 12 构筑/24 对 Hold-out 下对规则模式切换出现假阴性的真实边界；真实数值补丁回放与商业线上服（生产战斗服、历史版本补丁、真实玩家卡组分布）仍不在覆盖内。
 
 ## 核心特性
 
@@ -98,6 +99,11 @@
    - **历史补丁回放 `--smoke` 不再覆盖正式报告 (`benchmarks/run_historical_patch_replay.py`)**：修复 `--smoke`/失败运行无条件覆写 `benchmarks/HISTORICAL_PATCH_REPLAY_REPORT.md` 的缺陷——正式报告仅在**全量运行且全部验收通过**时写入（含 H1+H4 两行；即使显式 `--report-out` 指向正式报告也会被强制重定向），`--smoke` 写到 `build/ci_historical_replay_smoke.md` 并显式标注 `PARTIAL SMOKE RUN`，失败运行写到 `build/ci_historical_replay_FAILED.md`；回放服务端补齐 `simulate_batch` RPC，并在 `examples/historical_patches/patch_manifest.json` 如实标注 `provenance`（H4 `Night Spawner` 为无单一可查证真实补丁的说明性代理，H5 为受 2019 Oko 禁用启发的抽象代理且真实 Elk 为 3/3，H1/H2/H3 附公开补丁版本/日期出处）。
    - **全仓版本对齐 `4.2.0` 与升级注意**：`CMakeLists.txt`、`pyproject.toml`、`action.yml`、C++ `c_api`/`patch`/`main`/单测、Python 全部脚本、双语言 SDK 与 4 个多语言模板头注统一升至 `4.2.0`；**发布说明**——`MatchResult` 收紧校验（v4.1.0 对非 `bool` 标志和非 `str` `replay_log` 元素静默强转/放行，v4.2.0 起两端明确拒绝并返回错误），仅影响依赖旧强转口径的非合规适配层；7/7 CTest、Python/Node SDK 自测、`verideck doctor`、双工作台自测、全量历史补丁回放（`H1+H4` 双对齐）与 CI 模板全绿。
 
+20. **v5.0.0 首个非自研真实开源引擎接入案例：Essence-Wars 0.12.0 × `verideck.sim.v1`（路线图 v5.0 里程碑 / 方向 C）**：
+   - **真实第三方引擎适配器 (`examples/essence_wars_stdio_server.py`)**：把开源 Rust 卡牌对战引擎 Essence-Wars（MIT，PyPI `essence-wars==0.12.0`，cp313-win_amd64 wheel）接入 VeriDeck 零核心改动的 JSON-Lines 协议——`catalog` = 引擎自带的 12 个真实牌组（8 个 `*_test` 夹具排除），`build_size=1`，`axes=[平均回合, 座位均衡野区胜率]` 为适配器在真实引擎上实测并内嵌的校正描述符（`--calibrate` 逐项复现，镜像局排除，12 种子 × 11 对手 × 2 座位 = 264 局/牌组）；pin `==0.12.0` 并在启动时校验牌组名；`--game-mode {essence_duel,attrition}`、`--policy {greedy,random}` 为引擎原生开关；`--self-test` 覆盖确定性/换座/模式差异/校正复现（~3s）。
+   - **可复现实测报告 (`benchmarks/run_essence_wars_case_study.py` → `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`)**：`verideck doctor` **6/6 PASS**（40 局吞吐探针约 96–145 matches/sec，随机器负载浮动）；`verideck.telemetry.v1` 真实牌组 round-robin（`analyze_report.analyze_external_telemetry`，每配置 2112 局）实测 `essence_duel`+greedy 野区胜率极差 **55.7 pp**、`attrition`+greedy **56.2 pp**、`essence_duel`+random **61.9 pp**（真实失衡，非自造 mock）；真实引擎门禁三场景**如实报告**：`control_same_rules` → **FAIL**（`UNCOUNTERED_THREAT`，两池快照逐字相等，反映真实 meta 存在无法被 12 牌组红队克制的支配牌组）；`mode_switch_duel_attrition` → **PASS**（因果 +33.3 pp、z=5.13，但 24 对 Hold-out `ci_low=47.8%` 未过 0.54 阈值 —— 记为 **v4.x 门禁真实假阴性发现**，v6.0 候选，未在本轮改门禁）；`policy_swap_greedy_random` → **FAIL**（`Cross-Version Meta Break` 85.4% vs 29.2%，z=8.11，含同种子双生见证 `causal_flip=True`）。
+   - **诚实边界与升级注意**：引擎公开 API **无卡牌/牌组编辑与数值补丁 hook**，本案例只覆盖"真实引擎内容 + 引擎原生开关"，不含真实数值补丁回放；`fast_otk = turns <= 5` 仅为协议兼容映射（实测 6336 局中命中 32 局，不具 OTK 语义）；仅在 Windows x64 / Python 3.13.16 / `essence-wars==0.12.0` 实测。接入文档 `docs/ESSENCE_WARS_INTEGRATION.md`（含选型对比、映射表、下个引擎接入清单）。全仓版本号对齐 `5.0.0`（`CMakeLists.txt`、`pyproject.toml`、`action.yml`、C++ `c_api`/`patch`/`main`/单测、Python 脚本、双语言 SDK、4 个多语言模板头注、历史回放/实战演练脚本与报告）；C++ 核心、协议 Schema 与既有 CLI/API 保持向后兼容（发布语义按项目路线图 v5.0.0 里程碑，不引入破坏性变更）。
+
 ## 快速开始
 
 ### 1. 编译 C++ 引擎（含 `verideck_capi` 动态库）并运行 7 个子系统 CTest（53 组 Release 单元测试）
@@ -165,6 +171,17 @@ python examples/import_external_csv.py examples/locm_archetype_matches.csv --out
 python python/analyze_report.py locm_telemetry.json --html locm_report.html
 ```
 
+### 7.1 真实开源引擎接入实跑：Essence-Wars 0.12.0（v5.0.0）
+
+```bash
+python -m pip install "essence-wars==0.12.0"
+python examples/essence_wars_stdio_server.py --self-test
+python examples/essence_wars_stdio_server.py --calibrate
+python python/verideck_cli.py doctor --cmd "python examples/essence_wars_stdio_server.py --serve"
+python benchmarks/run_essence_wars_case_study.py --self-test   # ~25s 快速完整性检查
+python benchmarks/run_essence_wars_case_study.py --workers 2   # 全量 -> benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md（~2.5 分钟）
+```
+
 ### 8. 运行五子棋连珠引擎或规则扫描
 
 ```bash
@@ -191,3 +208,5 @@ python python/analyze_report.py sv_rule_sweep.json
 - [x] **v3.5.0**：**多进程持久管道池 (`SubprocessSimPool`) + 零胶水 CI CLI**（整代批量 `simulate_batch` 实测 `4w vs 1w` 加速 **`3.33×`** 且 100% 比特级一致，退出码 `0`/`2`）；C++/Python 两侧 Cross-Version Stage-2a 升级合取目标 `min(wr - 0.5, diff)` + 非镜像条件分布 + 全 MAP-Elites 归档筛选（LoCM-1.2 3 种子 × 4 场景 **12/12 全绿**）；**3 届 168 盘 FIDE 真实公开赛基准 (`N_test=84`)**（`SeatEB Brier 0.1294` vs `RawH2H 0.2113`，95% Bootstrap CI `[-0.1309, -0.0364]` 强显著）；实时工作台 **Panel 05 外部 JSON-Stdio 引擎门禁**与 MinGW 同架构 `libwinpthread-1.dll` 自动部署（无 MinGW PATH 原生 PowerShell 全栈通绿；**52 组 Release `-Werror` 单测零警告全通过**）
 - [x] **v3.6.0**：**双生反事实见证回放 (`cross_version.witness`) & C++/Python 非镜像跨版本对齐**（同种子并排录制 Baseline vs Patched 回放与 `CAUSAL FLIP` 判定，贯通 C++ CLI / `external_sim_bridge.py` / `analyze_report.py` / 实时与离线双工作台）；**GitHub PR 平衡审计报告生成器 (`python/pr_comment.py`)** 与 `$GITHUB_STEP_SUMMARY` CI 接入；**通用外部引擎连续/离散多目标自动调平 (`python/external_auto_balance.py`)**（基线缓存跨版本修复 + LHS/指标解耦交叉/CMA 混合模因 ES + 3 种子防过拟合，实测 `19.78s` 联合修复双漏洞 C++20 竞技场至 `Gate=PASS`、`Loss -2.6548`）；**53 组 Release `-Werror` 单测 + 23 个 Python 脚本 + 8/8 C++ 回归基准 (`Mean 6.84s`) + 4/4 LoCM 案例全绿封版**
 - [x] **v3.7.0**：**120 场多种子配对门禁消融基准 (`benchmarks/run_gate_ablation_bench.py`)**（Full Gate Recall **`19/20 = 95.0%`**, FPR **`0/10 = 0.0%`** vs 无跨版本 `IntraOnly` **`35.0%`**）；**C++20 5D 竞技场 + 零依赖高斯 `RbfSurrogate` 代理辅助高维调平**（2D 终态 Loss `-2.9137` / `Exploit=0.0%`、3D 终态 Loss `-2.6434` / `P0=50.0%` / `Gate=PASS`）+ **工作台 Panel 05 一键修复**；**开源 CI 封装**（`pyproject.toml` + 统一 `verideck` CLI + 防注入 `action.yml` + Node/C#/Rust/Go 4 语言 SDK 模板）；**3/3 场端到端实战演练全绿**（`78.11s`，覆盖 C++20 CCG、C++20 5D、LoCM-1.2 与实机 Node.js ES-Module 服务，**53 组 C++ 单测 + 26 个 Python 脚本原生 PowerShell 全绿**）
+- [x] **v3.7.1 ~ v4.2.0**：7 子系统 CTest + 盲测泛化/跨品类盲测 + 两阶段自适应 CI（`fast_ci`→`thorough`）+ 3 品类 30 场景零调参盲测（`adaptive` Recall `24/24`、FPR `0/6`）+ `verideck.project.v1` 统一配置 + 冻结 `verideck.sim.v1` Schema/Doctor + 决策优先双工作台 + 双语言零依赖 SDK（含 Node/Python `--self-test`）+ 历史经典补丁回放（Recall `5/5`、FPR `0/1`）与 provenance 修正 + `--smoke` 报告隔离（详见各版本条目 15–19 与 `docs/HANDOVER.md`）
+- [x] **v5.0.0**：**首个非自研真实开源引擎接入案例（Essence-Wars 0.12.0，MIT）**——`examples/essence_wars_stdio_server.py` 零核心改动接入 `verideck.sim.v1`（12 真实牌组 catalog、`--calibrate` 可复现的实测 `axes`、pin 版本护栏）；`verideck doctor` 6/6 PASS；`verideck.telemetry.v1` 真实牌组审计揭示 55.7–61.9 pp 真实失衡；三场景真实门禁如实报告（control `UNCOUNTERED_THREAT` FAIL / 规则模式切换 `PASS` 且记录 v4.x 假阴性发现 / bot 策略切换 `Cross-Version Meta Break` FAIL 含双生见证）；文档 `docs/ESSENCE_WARS_INTEGRATION.md` 与报告 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`；全仓版本对齐 `5.0.0`
