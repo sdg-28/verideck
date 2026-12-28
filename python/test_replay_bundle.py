@@ -20,6 +20,7 @@ Temporary files live under build/replay_bundle_test/ (build/ is gitignored).
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -383,9 +384,15 @@ def test_provenance_cli(tmp_dir: Path) -> None:
     check(v.returncode == 0, f"CLI validates provenance bundle (rc={v.returncode})")
 
     # verify-provenance with gh absent: SKIP exit 3, explicit message on stderr/stdout.
+    # Force a PATH with no gh executable (CI runners may ship gh CLI unauthenticated).
+    empty_bin = tmp_dir / "empty_bin"
+    empty_bin.mkdir(exist_ok=True)
+    no_gh_env = os.environ.copy()
+    no_gh_env["PATH"] = str(empty_bin)
+    no_gh_env.pop("GH_TOKEN", None)
     p = subprocess.run(
         [sys.executable, str(PY_DIR / "replay_bundle.py"), "verify-provenance", str(bundle_json)],
-        cwd=ROOT, capture_output=True, text=True, timeout=60,
+        cwd=ROOT, capture_output=True, text=True, timeout=60, env=no_gh_env,
     )
     check(p.returncode == rb.PROVENANCE_VERIFY_SKIPPED,
           f"verify-provenance skips without gh (rc={p.returncode})")

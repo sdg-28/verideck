@@ -87,6 +87,14 @@ fn main() {
             let _ = out.flush();
         } else if line.contains("\"op\":\"quit\"") || line.contains("\"op\": \"quit\"") {
             break;
+        } else if line.trim_start().starts_with('{') && line.contains("\"op\"") {
+            // Unknown op: answer with a graceful error frame and stay responsive.
+            let _ = writeln!(out, "{{\"error\":\"Unknown op\"}}");
+            let _ = out.flush();
+        } else {
+            // Malformed JSON: answer with a graceful error frame and stay responsive.
+            let _ = writeln!(out, "{{\"error\":\"Invalid JSON\"}}");
+            let _ = out.flush();
         }
     }
 }

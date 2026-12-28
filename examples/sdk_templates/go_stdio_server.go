@@ -46,7 +46,9 @@ func main() {
 		}
 		var req Req
 		if err := json.Unmarshal(line, &req); err != nil {
-			fmt.Fprintf(bw, "{\"error\":\"%v\"}\n", err)
+			resp, _ := json.Marshal(map[string]any{"error": fmt.Sprintf("Invalid JSON: %v", err)})
+			bw.Write(resp)
+			bw.WriteByte('\n')
 			bw.Flush()
 			continue
 		}
@@ -93,6 +95,11 @@ func main() {
 			bw.Flush()
 		case "quit":
 			return
+		default:
+			resp, _ := json.Marshal(map[string]any{"error": fmt.Sprintf("Unknown op: %s", req.Op)})
+			bw.Write(resp)
+			bw.WriteByte('\n')
+			bw.Flush()
 		}
 	}
 }

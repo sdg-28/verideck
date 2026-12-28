@@ -42,7 +42,18 @@ namespace VeriDeckSdkTemplate
             while ((line = Console.ReadLine()) != null)
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
-                using var doc = JsonDocument.Parse(line);
+                JsonDocument doc = null!;
+                try
+                {
+                    doc = JsonDocument.Parse(line);
+                }
+                catch (JsonException)
+                {
+                    Console.WriteLine(JsonSerializer.Serialize(new { error = "Invalid JSON" }));
+                    Console.Out.Flush();
+                    continue;
+                }
+                using var _docScope = doc;
                 var root = doc.RootElement;
                 string op = root.TryGetProperty("op", out var opEl) ? (opEl.GetString() ?? "") : "";
 
