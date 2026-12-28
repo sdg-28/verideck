@@ -275,6 +275,25 @@ def _val_rc0(rc: int, text: str) -> Tuple[bool, str]:
     return (rc == 0), ("" if rc == 0 else f"exit code {rc}")
 
 
+def _val_cert_json(path: str) -> Callable[[int, str], Tuple[bool, str]]:
+    """Validate a `sim_protocol.py` certification JSON report (compliant verdict)."""
+
+    def _v(rc: int, text: str) -> Tuple[bool, str]:
+        if rc != 0:
+            return False, f"exit code {rc}"
+        try:
+            obj = json.loads(Path(path).read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            return False, f"certification report unreadable: {exc}"
+        if obj.get("compliant") is not True:
+            return False, "certification JSON compliant is not true"
+        if obj.get("verdict") != "verideck.sim.v1 compliant":
+            return False, f"unexpected verdict: {obj.get('verdict')!r}"
+        return True, ""
+
+    return _v
+
+
 # ---------------------------------------------------------------------- step bodies
 def build_step_utf8(r: Runner):
     code, out = r.run_cmds([
@@ -428,6 +447,7 @@ def register_steps(r: Runner) -> None:
 
     # ---- Python / Node SDK, protocol, templates, self-tests
     r.step("python-direction-e-topup-tests", cmds=[[py, "python/test_cross_version_topup.py"]])
+    r.step("python-holdout-parity-tests", cmds=[[py, "python/test_holdout_parity.py"]])
     r.step("python-sdk-selftest", cmds=[[py, "sdk/python/verideck_sdk.py", "--self-test"]])
 
     if r.node_exe:
@@ -442,12 +462,35 @@ def register_steps(r: Runner) -> None:
 
     r.step("sim-protocol-selftest", cmds=[[py, "python/sim_protocol.py", "--self-test"]])
     r.step("sim-protocol-check-templates", cmds=[[py, "python/sim_protocol.py", "--check-templates"]])
+    sdk_cert_json = log("sdk_certification_report.json")
+    r.step(
+        "sdk-certification",
+        cmds=[[py, "python/sim_protocol.py", "--cmd", "python sdk/python/verideck_sdk.py --demo",
+               "--report-out", log("sdk_certification_report.md"),
+               "--badge-out", log("sdk_certification_badge.svg"),
+               "--json-report", sdk_cert_json]],
+        validate=_val_cert_json(sdk_cert_json),
+    )
+    if r.node_exe:
+        node_cert_json = log("node_certification_report.json")
+        r.step(
+            "node-template-certification",
+            cmds=[[py, "python/sim_protocol.py", "--cmd", "node examples/sdk_templates/node_stdio_server.mjs",
+                   "--report-out", log("node_certification_report.md"),
+                   "--badge-out", log("node_certification_badge.svg"),
+                   "--json-report", node_cert_json]],
+            validate=_val_cert_json(node_cert_json),
+        )
+    else:
+        r.step("node-template-certification", skip_reason="node not found on PATH")
     r.step("verideck-cli-version", cmds=[[py, "python/verideck_cli.py", "version"]],
            validate=lambda rc, text: (rc == 0 and re.search(r"VeriDeck v\d+\.\d+\.\d+ \| verideck_cli=OK", text) is not None,
                                       "version banner or verideck_cli=OK missing"))
     r.step("verideck-py-capi-selftest", cmds=[[py, "python/verideck_py.py", "--self-test", "--rules", "rules/core_duel.card"]])
     r.step("project-config-selftest", cmds=[[py, "python/project_config.py", "--self-test"]])
     r.step("autobalance-selftest", cmds=[[py, "python/external_auto_balance.py", "--self-test", "--workers", "2"]])
+    r.step("autobalance-perf-parity", cmds=[[py, "python/test_auto_balance_perf_parity.py"]],
+           validate=_val_contains("fail=0"))
     r.step("table-patch-mapper-selftest", cmds=[[py, "python/table_patch_mapper.py", "--self-test"]])
     r.step("pr-comment-selftest", cmds=[[py, "python/pr_comment.py", "--self-test"]])
     r.step("workbench-generator-selftest",
@@ -458,7 +501,7 @@ def register_steps(r: Runner) -> None:
         r.step("node-sdk-doctor-demo",
                cmds=[[py, "python/verideck_cli.py", "doctor", "--cmd", "node sdk/node/verideck_sdk.mjs --demo"]])
 
-    # ---- v6.0-alpha credible-delivery layer: replay bundle + power calibration
+    # ---- v6.0.0 trusted-delivery layer: replay bundle + power calibration
     if (r.root / "python" / "replay_bundle.py").exists():
         r.step("replay-bundle-selftest", cmds=[[py, "python/replay_bundle.py", "--self-test"]])
         r.step("python-replay-bundle-tests", cmds=[[py, "python/test_replay_bundle.py"]])
@@ -564,9 +607,12 @@ def register_steps(r: Runner) -> None:
 def plan_step_names(args: argparse.Namespace) -> List[str]:
     """Static description of the planned step graph (for --list / documentation)."""
     names = ["utf8-validation", "node-syntax", "compileall", "cmake-build-release", "ctest-7-suites",
-             "cpp-unit-all-54", "python-direction-e-topup-tests", "python-sdk-selftest", "node-sdk-selftest",
-             "node-template-doctor", "sim-protocol-selftest", "sim-protocol-check-templates", "verideck-cli-version",
+             "cpp-unit-all-54", "python-direction-e-topup-tests", "python-holdout-parity-tests",
+             "python-sdk-selftest", "node-sdk-selftest",
+             "node-template-doctor", "sim-protocol-selftest", "sim-protocol-check-templates",
+             "sdk-certification", "node-template-certification", "verideck-cli-version",
              "verideck-py-capi-selftest", "project-config-selftest", "autobalance-selftest",
+             "autobalance-perf-parity",
              "table-patch-mapper-selftest", "pr-comment-selftest", "workbench-generator-selftest",
              "python-sdk-doctor-demo", "node-sdk-doctor-demo", "replay-bundle-selftest", "python-replay-bundle-tests",
              "power-calibration-selftest", "mock-stdio-selftest", "locm-stdio-selftest", "custom-autobattler-adapter",

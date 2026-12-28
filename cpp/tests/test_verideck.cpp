@@ -2326,7 +2326,7 @@ void test_v26_ismcts_same_turn_subtree_reuse_and_isolation() {
 }
 
 void test_v30_c_api_lifecycle_and_determinism() {
-    VERIDECK_CHECK(std::string(vd_version()) == "5.2.0");
+    VERIDECK_CHECK(std::string(vd_version()) == "6.0.0");
 #ifdef VERIDECK_SOURCE_DIR
     const std::string root = std::string(VERIDECK_SOURCE_DIR);
 #else
@@ -3116,6 +3116,118 @@ void test_v51_cross_version_power_aware_topup() {
               << ", games=" << on.cross_version_games << ")\n";
 }
 
+// v6.0.0: paired-CRN summary parity. The fixed arrays and expected numbers are
+// mirrored in python/test_holdout_parity.py; both engines must agree on the
+// same inputs (ddof=1 SE, 1.96*se_pat CI lower bound, z sentinel).
+void test_v60_paired_crn_summary_parity() {
+    // Array A: n=4, pat=[1,1,0,0], base=[0.5]*4 -> diff=[0.5,0.5,-0.5,-0.5]
+    const std::vector<double> patA = {1.0, 1.0, 0.0, 0.0};
+    const std::vector<double> diffA = {0.5, 0.5, -0.5, -0.5};
+    auto [mA, ciA, dA, zA] = summarize_paired_crn(patA, diffA);
+    VERIDECK_CHECK(std::abs(mA - 0.5) < 1e-12);
+    VERIDECK_CHECK(std::abs(ciA - 0.0) < 1e-12);
+    VERIDECK_CHECK(std::abs(dA - 0.0) < 1e-12);
+    VERIDECK_CHECK(std::abs(zA - 0.0) < 1e-12);
+
+    // Array B: n=24, 18x1.0 + 6x0.0, base 18x0.70 + 6x0.30
+    std::vector<double> patB(18, 1.0);
+    patB.insert(patB.end(), 6, 0.0);
+    std::vector<double> baseB(18, 0.70);
+    baseB.insert(baseB.end(), 6, 0.30);
+    std::vector<double> diffB(24, 0.0);
+    for (size_t i = 0; i < 24; ++i) diffB[i] = patB[i] - baseB[i];
+    auto [mB, ciB, dB, zB] = summarize_paired_crn(patB, diffB);
+    VERIDECK_CHECK(std::abs(mB - 0.75) < 1e-12);
+    VERIDECK_CHECK(std::abs(ciB - 0.5730327959639192) < 1e-9);
+    VERIDECK_CHECK(std::abs(dB - 0.15) < 1e-12);
+    VERIDECK_CHECK(std::abs(zB - 2.768874620972692) < 1e-9);
+    std::cout << "[PASS] test_v60_paired_crn_summary_parity (n=4 and n=24 reference arrays match Python bridge)\n";
+}
+
+// v6.0.0: cross-version final-verdict boundary flips.
+// Strict: ci_low > 0.54, exploit > 0.12, causal_delta > 0.08; non-strict: z >= 2.0.
+void test_v60_cross_version_boundary_flips() {
+    auto healthy = []() {
+        PatchVerifyResult r;
+        r.baseline.first_player_wr = 0.50;
+        r.patched.first_player_wr = 0.51;
+        r.baseline.skill_wr = 0.90;
+        r.patched.skill_wr = 0.90;
+        r.baseline.norm_entropy = 0.90;
+        r.patched.norm_entropy = 0.85;
+        r.cross_version_games = 48;
+        return r;
+    };
+    PatchThresholds th;
+    auto set = [](PatchVerifyResult& r, double ci, double exploit, double delta, double z) {
+        r.cross_version_ci_low = ci;
+        r.cross_version_exploit = exploit;
+        r.cross_version_causal_delta = delta;
+        r.cross_version_diff_z = z;
+    };
+
+    // Interior satisfying -> break detected (gate FAIL).
+    {
+        auto r = healthy();
+        set(r, 0.60, 0.16, 0.20, 3.0);
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(!r.gate_passed);
+    }
+    // ci_low == 0.54 -> PASS (strict >); ci_low == 0.54 + 1e-9 -> FAIL.
+    {
+        auto r = healthy();
+        set(r, 0.54, 0.16, 0.20, 3.0);
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(r.gate_passed);
+    }
+    {
+        auto r = healthy();
+        set(r, 0.54 + 1e-9, 0.16, 0.20, 3.0);
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(!r.gate_passed);
+    }
+    // exploit == 0.12 -> PASS; exploit == 0.12 + 1e-9 -> FAIL.
+    {
+        auto r = healthy();
+        set(r, 0.60, 0.12, 0.20, 3.0);
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(r.gate_passed);
+    }
+    {
+        auto r = healthy();
+        set(r, 0.60, 0.12 + 1e-9, 0.20, 3.0);
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(!r.gate_passed);
+    }
+    // causal_delta == 0.08 -> PASS; causal_delta == 0.08 + 1e-9 -> FAIL.
+    {
+        auto r = healthy();
+        set(r, 0.60, 0.16, 0.08, 3.0);
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(r.gate_passed);
+    }
+    {
+        auto r = healthy();
+        set(r, 0.60, 0.16, 0.08 + 1e-9, 3.0);
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(!r.gate_passed);
+    }
+    // z == 2.0 -> FAIL (>= non-strict, others satisfied); z == 2.0 - 1e-9 -> PASS.
+    {
+        auto r = healthy();
+        set(r, 0.60, 0.16, 0.20, 2.0);
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(!r.gate_passed);
+    }
+    {
+        auto r = healthy();
+        set(r, 0.60, 0.16, 0.20, 2.0 - 1e-9);
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(r.gate_passed);
+    }
+    std::cout << "[PASS] test_v60_cross_version_boundary_flips (0.54/0.12/0.08 strict, z>=2.0 non-strict)\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3201,6 +3313,8 @@ int main(int argc, char** argv) {
         test_v33_entropy_collapse_and_cross_version_fields();
         test_v36_cross_version_twin_witness_and_non_mirror();
         test_v51_cross_version_power_aware_topup();
+        test_v60_paired_crn_summary_parity();
+        test_v60_cross_version_boundary_flips();
     });
 
     run_group("cache", []() {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.2.0 Unified Project Configuration Loader, Validator & Runner (`verideck.project.json`).
+VeriDeck v6.0.0 Unified Project Configuration Loader, Validator & Runner (`verideck.project.json`).
 
 Eliminates memorizing 15+ CLI flags by centralizing game engine commands, search budget tier,
 statistical thresholds, designer preservation targets, mechanism-level policies, seeds, and
@@ -39,7 +39,7 @@ import sim_protocol as sp_doc  # noqa: E402
 import workbench_generator as wg  # noqa: E402
 
 PROJECT_SCHEMA_VERSION = "verideck.project.v1"
-PROJECT_RUNNER_VERSION = "5.2.0"
+PROJECT_RUNNER_VERSION = "6.0.0"
 
 ALLOWED_TOP_KEYS = {
     "schema_version", "project_name", "mode", "engine", "label",

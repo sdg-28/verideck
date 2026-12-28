@@ -142,7 +142,7 @@ python benchmarks/run_essence_wars_case_study.py --self-test
 
 产物：
 
-- `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`（正式报告；v5.2.0 全量验证时重生成，表头 v5.2.0；含 §3.3 Direction E top-up 审计表，top-up 逻辑自 v5.1.0 起未变）
+- `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`（正式报告；v6.0.0 全量验证时重生成，表头 v6.0.0；含 §3.3 Direction E top-up 审计表，top-up 逻辑自 v5.1.0 起未变）
 - `build/essence_wars_gate_<scenario>.json`（机器可读门禁报告，不提交，可重生成）
 
 ---
@@ -151,14 +151,14 @@ python benchmarks/run_essence_wars_case_study.py --self-test
 
 完整数据、逐牌组表格与见证原文见 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`。要点：
 
-1. **协议一致性**：`verideck doctor` 6/6 PASS（`handshake_info`、`single_simulate`、`determinism`、`replay_witness`、`throughput_probe`、`graceful_quit`）；吞吐约 96–145 matches/sec（doctor 单子进程 40 局吞吐探针；随机器负载浮动——三次独立复测 108.6 / 106.5 / 96.2 m/s，案例报告记录 120.6 m/s）。
+1. **协议一致性**：`verideck doctor` 7/7 PASS（`handshake_info`、`single_simulate`、`determinism`、`replay_witness`、`throughput_probe`、`robustness`、`graceful_quit`；`robustness` 为 v6.0.0 新增未知 op/畸形 JSON 探针）；吞吐约 96–145 matches/sec（doctor 单子进程 40 局吞吐探针；随机器负载浮动——三次独立复测 108.6 / 106.5 / 96.2 m/s，案例报告记录 120.6 m/s）。
 2. **真实牌组 meta 审计（`verideck.telemetry.v1` → `analyze_report.analyze_external_telemetry`，每配置 2112 局）**：
    - `essence_duel`+greedy：P0 胜率 59.4%，Home-Adv γ 1.61，Meta Entropy 0.440，野区胜率极差 **55.7 pp**（`deathmaster_assassin` 77.8% ↔ `artificer_tokens` 22.2%），3 个 `OVERPOWERED` + 4 个 `UNDERPOWERED`。
    - `attrition`+greedy：P0 胜率 58.1%，γ 1.54，Entropy 0.418，极差 **56.2 pp**（`sovereign_lifesteal` 77.8% ↔ `artificer_tokens` 21.6%）——**并不比默认模式更平衡**。
    - `essence_duel`+random：极差 **61.9 pp**（`plague_volatile` 74.4% ↔ `artificer_tokens` 12.5%）。
    - 即：真实开源引擎确实存在幅度很大的真实失衡，并非 VeriDeck 自造 mock。
 3. **真实引擎门禁（`run_external_patch_gate`，两独立 `SubprocessSimPool`，快照一致可复现）**：
-   - `control_same_rules`（相同规则 vs 相同规则）→ **FAIL**（`Red-Team detected UNCOUNTERED_THREAT after PSRO expansion`）：基线/补丁快照逐字相等，门禁是确定性的；失败来自"真实发行 meta 本身有无法被 12 牌组空间内红队克制的支配牌组"这一绝对健康度条件——说明门禁不会对第三方引擎放水。
+   - `control_identical_rules_absolute_health`（v5.0.0–v5.2.0 称 `control_same_rules`，v6.0.0 更名为显式区分门禁语义；相同规则 vs 相同规则）→ **FAIL**（`Red-Team detected UNCOUNTERED_THREAT after PSRO expansion`）：基线/补丁快照逐字相等，门禁是确定性的；失败来自"真实发行 meta 本身有无法被 12 牌组空间内红队克制的支配牌组"这一**绝对健康度门禁**条件（v6.0.0 报告拆分字段：`absolute_health_gate_passed=false`、`relative_regression_gate_passed=true`）——说明门禁不会对第三方引擎放水。
    - `mode_switch_duel_attrition`（`essence_duel` → `attrition`，引擎原生规则开关）→ **PASS（v5.1.0 方向 E 复核：24 对欠功效 → 96 对池化后的决断性 PASS）**：
      - v5.0.0 初始 24 对 Hold-out：62.5% vs 29.2% base（+33.3 pp，z=5.13，`ci_low=47.8%`，exploit +12.5%），因 `ci_low ≤ 0.54` 未触发 `Cross-Version Meta Break`，当时被记为"v4.x 假阴性发现"。
      - v5.1.0 Sequential Power-Aware Top-up：初始 `ci_low=47.8%` 落在模糊带 `[0.42, 0.54]` 且 `exploit>0.12 && delta>0.08 && z>=2.0` 已满足 → 追加独立种子批次至 **96 对（192 局）**池化重算：**`br_wr 58.85%` vs base `35.42%`、`causal_delta +23.44 pp`、`z=7.93`、`ci_low 51.3%`、`exploit 8.85%`**。
@@ -179,7 +179,7 @@ python benchmarks/run_essence_wars_case_study.py --self-test
 6. **`fast_otk` 无引擎语义**：适配器以 `turns <= 5` 做协议兼容映射，实测确会偶发命中（见报告 §4 边界原文），不要把它当 OTK 诊断。
 7. **平台范围**：仅在 Windows x64 + Python 3.13.16 + `essence-wars==0.12.0` cp313-win_amd64 wheel 实测；Linux/macOS/其他 Python 版本未实测。
 8. **上游事实时效**：星标数、最新提交、未来版本行为未纳入契约；文档只对 2026-12-28 核实到的 PyPI 元数据、本机 0.12.0 行为与可访问的来源负责（来源与可信等级见 §1；上游仓库 URL 当日 404 已如实标注）。
-9. **对照条件与 top-up 不对称**：`control_same_rules` 的 FAIL 来自绝对 meta 健康门禁（`UNCOUNTERED_THREAT`），与跨版本增量无关，top-up 在相同规则下永不触发；top-up 只作用于跨版本 Hold-out，且 C++ 初批固定 24 对、Python 为 24/32 对（`pop_size>=28`），两侧最终都扩至同一目标 96 对；`mode_switch_duel_attrition` 在 top-up 后仍 PASS，说明门禁捕获的是"足够大且可决断"的 Meta Break，而非任意显著因果差异。
+9. **对照条件与 top-up 不对称**：`control_identical_rules_absolute_health`（原 `control_same_rules`）的 FAIL 来自绝对 meta 健康门禁（`UNCOUNTERED_THREAT`，`absolute_health_gate_passed=false`），与跨版本增量无关（`relative_regression_gate_passed=true`），top-up 在相同规则下永不触发；top-up 只作用于跨版本 Hold-out，且 C++ 初批固定 24 对、Python 为 24/32 对（`pop_size>=28`），两侧最终都扩至同一目标 96 对；`mode_switch_duel_attrition` 在 top-up 后仍 PASS，说明门禁捕获的是"足够大且可决断"的 Meta Break，而非任意显著因果差异。
 
 ---
 

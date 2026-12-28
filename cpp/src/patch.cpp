@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 #include <unordered_set>
 
 namespace verideck {
@@ -27,7 +28,7 @@ using verideck::core::json_escape_str;
 constexpr uint32_t kMaxTopupTargetPairs = 1024u;
 
 constexpr const char* kSnapshotCacheFormatVersion = "4.1.0";  // serialization format unchanged since 4.1.0
-constexpr const char* kSnapshotEngineVersion = "5.2.0";
+constexpr const char* kSnapshotEngineVersion = "6.0.0";
 
 std::string weights_fingerprint(const HeuristicWeights& w) {
     std::ostringstream oss;
@@ -815,6 +816,40 @@ CardDatabase apply_patch(const CardDatabase& base_db, const PatchSpec& patch) {
     return out;
 }
 
+std::tuple<double, double, double, double> summarize_paired_crn(
+    const std::vector<double>& pair_pat, const std::vector<double>& pair_diff) {
+    const size_t n = pair_pat.size();
+    if (n == 0) {
+        return {0.5, 0.0, 0.0, 0.0};
+    }
+    double mean_pat = 0.0, mean_diff = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        mean_pat += pair_pat[i];
+        mean_diff += pair_diff[i];
+    }
+    const double inv_n = 1.0 / static_cast<double>(n);
+    mean_pat *= inv_n;
+    mean_diff *= inv_n;
+    double var_pat = 0.0, var_diff = 0.0;
+    if (n > 1) {
+        for (size_t i = 0; i < n; ++i) {
+            const double dp = pair_pat[i] - mean_pat;
+            const double dd = pair_diff[i] - mean_diff;
+            var_pat += dp * dp;
+            var_diff += dd * dd;
+        }
+        var_pat /= static_cast<double>(n - 1);
+        var_diff /= static_cast<double>(n - 1);
+    }
+    const double se_pat = std::sqrt(var_pat * inv_n);
+    const double se_diff = std::sqrt(var_diff * inv_n);
+    const double ci_lo = std::clamp(mean_pat - 1.96 * se_pat, 0.0, 1.0);
+    const double diff_z = (se_diff > 1e-6)
+        ? (mean_diff / se_diff)
+        : ((mean_diff > 1e-6) ? 10.0 : 0.0);
+    return {mean_pat, ci_lo, mean_diff, diff_z};
+}
+
 double compute_balance_loss(const SnapshotMetrics& m, const BalanceLossWeights& weights) {
     // v3.2.0: 置信下界收缩（Confidence-Shrunk）综合失衡损失，抑制小样本采样噪声并保留合成指标精确性
     const double p0_dev = std::abs(m.first_player_wr - 0.5);
@@ -1062,34 +1097,20 @@ PatchVerifyResult run_patch_verification(const CardDatabase& base_db,
             std::vector<double> pair_pat(n_total, 0.5);
             std::vector<double> pair_base(n_total, 0.5);
             std::vector<double> pair_diff(n_total, 0.0);
-            double mean_pat = 0.0, mean_base = 0.0, mean_diff = 0.0;
+            double mean_base = 0.0;
             for (uint32_t p = 0; p < n_total; ++p) {
                 pair_scores(all_recs[p], pair_pat[p], pair_base[p]);
                 pair_diff[p] = pair_pat[p] - pair_base[p];
-                mean_pat += pair_pat[p];
                 mean_base += pair_base[p];
-                mean_diff += pair_diff[p];
             }
             const double inv_n = 1.0 / static_cast<double>(n_total);
-            mean_pat *= inv_n;
             mean_base *= inv_n;
-            mean_diff *= inv_n;
-            double var_pat = 0.0, var_diff = 0.0;
-            if (n_total > 1) {
-                for (uint32_t p = 0; p < n_total; ++p) {
-                    var_pat += (pair_pat[p] - mean_pat) * (pair_pat[p] - mean_pat);
-                    var_diff += (pair_diff[p] - mean_diff) * (pair_diff[p] - mean_diff);
-                }
-                var_pat /= static_cast<double>(n_total - 1);
-                var_diff /= static_cast<double>(n_total - 1);
-            }
-            const double se_pat = std::sqrt(var_pat * inv_n);
-            const double se_diff = std::sqrt(var_diff * inv_n);
+            auto [mean_pat, ci_lo, mean_diff, diff_z] = summarize_paired_crn(pair_pat, pair_diff);
             out_pat_wr = mean_pat;
-            out_pat_ci_lo = std::clamp(mean_pat - 1.96 * se_pat, 0.0, 1.0);
+            out_pat_ci_lo = ci_lo;
             out_base_wr = mean_base;
             out_diff = mean_diff;
-            out_diff_z = (se_diff > 1e-6) ? (mean_diff / se_diff) : ((mean_diff > 1e-6) ? 10.0 : 0.0);
+            out_diff_z = diff_z;
 
             if (out_witness != nullptr && n_total > 0) {
                 // 确定性顺序挑选双生反事实见证：优先选同种子下基线未胜、补丁反杀取胜的因果翻转对局

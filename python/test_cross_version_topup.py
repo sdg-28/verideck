@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.2.0 Direction E focused tests: Sequential Power-Aware Cross-Version Hold-out Top-up.
+VeriDeck v6.0.0 Direction E focused tests: Sequential Power-Aware Cross-Version Hold-out Top-up.
 
 Run: python python/test_cross_version_topup.py  (exit 0 = PASS, 1 = FAIL)
 
@@ -11,7 +11,7 @@ Covers:
         pooling an independently seeded 72-pair batch to 96 pairs crosses ci_low > 0.54
         and the gate fires -> demonstrates the fixed false-negative on a true break.
   Negative / FPR-guard cases
-    N1. control_same_rules-like stats (diff == 0, z == 0) -> never eligible
+    N1. identical-rules control-like stats (diff == 0, z == 0) -> never eligible
     N2. policy_swap-like confirmed stats (ci_low 0.716 > 0.54) -> not eligible (top-up unnecessary)
     N3. exploit <= max_cross_version_exploit -> not eligible
     N4. ci_low below the ambiguous-band floor (0.42) -> not eligible
@@ -182,6 +182,29 @@ def main() -> int:
     errs = pc.validate_project_config({"thresholds": {"cross_version_topup_ci_floor": 0.7, "cross_version_ci_threshold": 0.54}})
     check(any("cross_version_topup_ci_floor" in e for e in errs),
           "project_config validation rejects floor > threshold")
+
+    # --- v6.0.0: absolute/relative gate split fields + thresholds snapshot in the bridge report ---
+    bridge_src = Path(__file__).resolve().parent.joinpath("external_sim_bridge.py").read_text(encoding="utf-8")
+    for field in ("absolute_health_gate_passed", "relative_regression_gate_passed",
+                  "gate_scope", "gate_reasons_scope", '"thresholds"'):
+        check(field in bridge_src, f"bridge report schema retains {field}")
+
+    snap = esb.thresholds_to_dict(esb.GateThresholds())
+    check(set(snap.keys()) == set(esb.THRESHOLD_FIELDS),
+          f"thresholds snapshot covers all {len(esb.THRESHOLD_FIELDS)} production fields")
+    rebuilt = esb.thresholds_from_mapping({"max_cross_version_exploit": 0.15})
+    check(approx(rebuilt.max_cross_version_exploit, 0.15)
+          and rebuilt.enable_cross_version_topup is True
+          and rebuilt.cross_version_topup_target_pairs == 96,
+          "thresholds_from_mapping partial override keeps other defaults")
+
+    # Final verdict predicate shares the same strict/non-strict boundaries as the eligibility predicate.
+    check(esb.cross_version_break_detected(0.56, 0.16, 0.20, 3.0, th)
+          and not esb.cross_version_break_detected(0.54, 0.16, 0.20, 3.0, th)
+          and not esb.cross_version_break_detected(0.60, 0.12, 0.20, 3.0, th)
+          and not esb.cross_version_break_detected(0.60, 0.16, 0.08, 3.0, th)
+          and esb.cross_version_break_detected(0.60, 0.16, 0.20, 2.0, th),
+          "cross_version_break_detected: strict on ci_low/exploit/delta, non-strict on z>=2.0")
 
     if FAILS:
         print(f"\n[FAIL] {len(FAILS)} check(s) failed.")

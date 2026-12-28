@@ -7,6 +7,14 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      full:
+        description: "Run the full release verification (install essence-wars, run slow benchmarks)"
+        type: boolean
+        default: false
+  schedule:
+    # 18:17 UTC nightly = 02:17 UTC+8 (Beijing), low-peak hour.
+    - cron: "17 18 * * *"
 
 permissions:
   contents: read
@@ -15,9 +23,15 @@ concurrency:
   group: verideck-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "22"
+  DOTNET_VERSION: "8.0.x"
+  GO_VERSION: "1.26"
+
 jobs:
   release-verify:
-    name: Release verification (--quick, ${{ matrix.os }})
+    name: Quick release verification (--quick, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -27,31 +41,222 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: python/requirements.txt
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Install Python dependencies
         run: python -m pip install -r python/requirements.txt
 
+      - name: Restore CMake build cache (object intermediates only)
+        uses: actions/cache@v6
+        with:
+          path: build/CMakeFiles
+          key: cmake-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cpp/**/*.cpp', 'cpp/**/*.hpp', 'examples/cpp_stdio_arena/*.cpp') }}
+          restore-keys: cmake-${{ runner.os }}-
+
       - name: UTF-8 text integrity check
         run: python python/check_utf8.py
 
-      - name: Cross-platform release verification (shared Python execution graph)
+      - name: Cross-platform release verification (--quick, no essence-wars)
         run: python scripts/verify_release.py --quick --skip-essence-wars
 
       - name: Upload verification logs and summary
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-verify-${{ matrix.os }}
           path: build/release_verify/
           if-no-files-found: ignore
+          retention-days: 30
+
+  release-verify-full:
+    name: Full release verification (essence-wars, slow benchmarks)
+    # Nightly schedule and manual dispatch with full=true only; never on push/PR.
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.full == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: python/requirements.txt
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Python dependencies and essence-wars
+        run: |
+          python -m pip install -r python/requirements.txt
+          python -m pip install "essence-wars==0.12.0"
+
+      - name: Restore CMake build cache (object intermediates only)
+        uses: actions/cache@v6
+        with:
+          path: build/CMakeFiles
+          key: cmake-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cpp/**/*.cpp', 'cpp/**/*.hpp', 'examples/cpp_stdio_arena/*.cpp') }}
+          restore-keys: cmake-${{ runner.os }}-
+
+      - name: UTF-8 text integrity check
+        run: python python/check_utf8.py
+
+      # Full graph (no --quick, no --skip-essence-wars). --skip-canonical redirects
+      # the slow benchmark outputs into the log dir instead of regenerating the
+      # committed canonical reports, keeping the CI checkout clean.
+      - name: Full release verification (--skip-canonical)
+        run: python scripts/verify_release.py --skip-canonical
+
+      - name: Upload full verification logs and summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-verify-full-${{ github.run_id }}
+          path: build/release_verify/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  template-compile:
+    name: Compile & doctor polyglot templates (C# / Go / Rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: python/requirements.txt
+
+      - name: Install Python dependencies (numpy/scipy for the protocol doctor)
+        run: python -m pip install -r python/requirements.txt
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Set up Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
+
+      - name: Compile C#/Go/Rust templates and run verideck.sim.v1 doctor
+        run: python scripts/ci_compile_templates.py
+
+      - name: Upload template compile and doctor reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: template-compile-${{ runner.os }}
+          path: build/release_verify/template_compile/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  provenance-attest:
+    name: Replay bundle provenance attestation
+    # Attestation publishing needs OIDC + write scopes; do not run on pull_request.
+    # Runs on push (main/master, v* tags), nightly schedule, and workflow_dispatch.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: python/requirements.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install -r python/requirements.txt
+
+      - name: Produce demo replay bundle (mock server gate)
+        run: |
+          mkdir -p build/provenance
+          python python/external_sim_bridge.py \
+            --base-cmd "python examples/mock_stdio_combat_server.py --serve --label base" \
+            --patched-cmd "python examples/mock_stdio_combat_server.py --serve --label clean" \
+            --seed 35001 --pop-size 6 --generations 1 --psro-rounds 1 --holdout-pairs 4 --workers 1 \
+            --out-json build/provenance/report.json \
+            --replay-bundle-out build/provenance/replay_bundle.json
+
+      - name: Validate replay bundle
+        run: python python/replay_bundle.py validate build/provenance/replay_bundle.json
+
+      - name: Attach provenance record to bundle (temp copy)
+        run: |
+          python python/replay_bundle.py provenance-attach build/provenance/replay_bundle.json \
+            --provenance-scheme github-artifact-attestation \
+            --attestation-file replay_bundle.json.attestation.jsonl \
+            --verify-command "gh attestation verify replay_bundle.json -R sdg-28/verideck" \
+            --out build/provenance/replay_bundle.attested.json
+
+      - name: Attest replay bundle build provenance
+        id: attest
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: build/provenance/replay_bundle.attested.json
+          subject-name: replay_bundle.json
+
+      - name: Capture attestation bundle and finalize subject file
+        run: |
+          cp "${{ steps.attest.outputs['bundle-path'] }}" build/provenance/replay_bundle.json.attestation.jsonl
+          cp build/provenance/replay_bundle.attested.json build/provenance/replay_bundle.json
+
+      - name: Verify attestation with gh CLI (online, signed identity check)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify build/provenance/replay_bundle.json \
+            -R sdg-28/verideck \
+            --bundle build/provenance/replay_bundle.json.attestation.jsonl
+
+      - name: Verify provenance via replay_bundle CLI
+        run: |
+          python python/replay_bundle.py verify-provenance build/provenance/replay_bundle.json \
+            --attestation build/provenance/replay_bundle.json.attestation.jsonl \
+            --repo sdg-28/verideck
+
+      - name: Upload provenance artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: provenance-attest-${{ github.run_id }}
+          path: build/provenance/
+          if-no-files-found: ignore
+          retention-days: 30

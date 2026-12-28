@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.2.0 External Simulator Protocol (`verideck.sim.v1`) Validator & Diagnostic Doctor.
+VeriDeck v6.0.0 External Simulator Protocol (`verideck.sim.v1`) Validator & Diagnostic Doctor.
 
 Validates any external JSON-Stdio combat server (C++, Unity C#, Node.js, Rust, Go, Python)
 against the frozen `verideck.sim.v1` wire specification (`docs/schemas/verideck.sim.v1.schema.json`):
@@ -11,9 +11,17 @@ against the frozen `verideck.sim.v1` wire specification (`docs/schemas/verideck.
   4. Strict determinism check (re-running identical `(build_p0, build_p1, seed)` MUST match)
   5. Witness replay check (`record_replay=True` returns non-empty `replay_log`)
   6. Throughput probe + crash/timeout diagnostics + clean `quit` exit (`rc == 0`)
+  7. Unknown-op / malformed-input robustness probe (graceful error frames; stays responsive)
+
+Certification (v6.0.0): a compliant run emits a structured `compliant` / `verdict` result and can
+render a Markdown certification report and an SVG compliance badge:
 
 Usage:
   python python/sim_protocol.py --cmd "python examples/locm_stdio_server.py --serve --variant baseline"
+  python python/sim_protocol.py --cmd "node examples/sdk_templates/node_stdio_server.mjs" \
+      --report-out docs/examples/sdk_certification_report.md \
+      --badge-out docs/badges/verideck-sim-v1-compliant.svg \
+      --json-report build/sdk_certification_report.json
   python python/sim_protocol.py --self-test
 """
 from __future__ import annotations
@@ -21,11 +29,13 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -38,7 +48,45 @@ import external_sim_bridge as esb  # noqa: E402
 
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 SUPPORTED_PROTOCOL_VERSIONS = ("verideck.sim.v1",)
-DOCTOR_VERSION = "5.2.0"
+DOCTOR_VERSION = "6.0.0"
+
+# --- v6.0.0 certification layer ---------------------------------------------
+VERDICT_COMPLIANT = "compliant"
+VERDICT_NONCOMPLIANT = "non-compliant"
+EXIT_OK = 0
+EXIT_NONCOMPLIANT = 1
+EXIT_CERTIFICATION_IO_ERROR = 2
+
+CHECK_META: Dict[str, Tuple[str, str]] = {
+    "handshake_info": (
+        "Handshake / info",
+        "Spawn the target, negotiate protocol_version, validate name/build_size/catalog schema.",
+    ),
+    "single_simulate": (
+        "Simulate schema",
+        "One simulate call: winner in {-1, 0, 1}, turns >= 1.",
+    ),
+    "determinism": (
+        "Determinism",
+        "Repeated identical (build_p0, build_p1, seed) pairs must match identically.",
+    ),
+    "replay_witness": (
+        "Replay witness",
+        "record_replay=True returns a non-empty replay_log without altering the match outcome.",
+    ),
+    "throughput_probe": (
+        "Throughput probe",
+        "Matches/sec over a short probe window; informational, not a certification threshold.",
+    ),
+    "graceful_quit": (
+        "Lifecycle / quit",
+        "Server exits cleanly (rc 0) after the quit frame.",
+    ),
+    "robustness": (
+        "Unknown / malformed message",
+        "Unknown op and malformed JSON elicit graceful error frames; the server stays responsive.",
+    ),
+}
 
 # v5.1.0 (Direction A+D): polyglot templates statically checked against verideck.sim.v1 schema fields
 TEMPLATE_FILES = (
@@ -182,6 +230,47 @@ def _validate_info_payload(info: Any) -> Tuple[List[str], List[str]]:
     return (errors, warnings)
 
 
+def _probe_robustness(adapter: esb.SubprocessSimAdapter) -> Dict[str, Any]:
+    """Probe unknown-op and malformed-input handling against a live adapter.
+
+    A compliant server answers unknown ops and malformed JSON with an error-bearing
+    JSON frame (or simply stays alive and responsive); hanging, crashing, or dropping
+    the stream on bad input is non-compliant. Probe uses a short bounded timeout so a
+    hung target cannot stall the whole doctor run.
+    """
+    errors: List[str] = []
+    proc = getattr(adapter, "_proc", None)
+    saved_timeout = getattr(adapter, "_rpc_timeout_sec", 1.5)
+    setattr(adapter, "_rpc_timeout_sec", min(saved_timeout, 1.5))
+    try:
+        # Unknown op: graceful error frame is acceptable; hang/crash is not.
+        try:
+            adapter._rpc({"op": "__verideck_unknown_op__"})
+        except RuntimeError as exc:
+            if "remote error" not in str(exc):
+                errors.append(f"unknown-op probe: {exc}")
+        except (TimeoutError, OSError) as exc:
+            errors.append(f"unknown-op probe hung or crashed: {type(exc).__name__}: {exc}")
+        # Malformed JSON: drain the error-frame reply if any, then confirm the server
+        # still answers an info frame.
+        try:
+            if proc is not None and proc.stdin is not None:
+                proc.stdin.write("{not valid json}\n")
+                proc.stdin.flush()
+            queue = getattr(adapter, "_stdout_queue", None)
+            if queue is not None:
+                try:
+                    queue.get(timeout=adapter._rpc_timeout_sec)
+                except Exception:
+                    pass
+            adapter._rpc({"op": "info"})
+        except Exception as exc:
+            errors.append(f"malformed-input probe left server unresponsive: {type(exc).__name__}: {exc}")
+    finally:
+        setattr(adapter, "_rpc_timeout_sec", saved_timeout)
+    return {"passed": len(errors) == 0, "errors": errors}
+
+
 def diagnose_simulator(
     cmd: Sequence[str],
     *,
@@ -313,7 +402,19 @@ def diagnose_simulator(
         checks["throughput_probe"] = {"passed": False, "errors": [msg]}
         return _finish_report(adapter, cmd, checks, errors, warnings, t_start)
 
-    # Check 6: Graceful `quit` lifecycle
+    # Check 6: Unknown-op / malformed-input robustness (run after functional checks so a
+    # hung target on bad input cannot mask the simulate/determinism evidence collected above).
+    try:
+        rob = _probe_robustness(adapter)
+        checks["robustness"] = rob
+        if not rob["passed"]:
+            errors.extend(rob["errors"])
+    except Exception as exc:
+        msg = f"robustness probe failed: {type(exc).__name__}: {exc}"
+        errors.append(msg)
+        checks["robustness"] = {"passed": False, "errors": [msg]}
+
+    # Check 7: Graceful `quit` lifecycle
     return _finish_report(adapter, cmd, checks, errors, warnings, t_start, test_graceful_quit=True)
 
 
@@ -335,11 +436,19 @@ def _finish_report(
             checks["graceful_quit"] = {"passed": ok_q, "exit_code": rc}
             if not ok_q:
                 errors.append(f"Server exited with non-zero code {rc} on quit")
+    passed = len(errors) == 0
+    compliant = bool(passed)
+    verdict = f"{SIM_PROTOCOL_VERSION} {VERDICT_COMPLIANT if compliant else VERDICT_NONCOMPLIANT}"
     return {
         "doctor_version": DOCTOR_VERSION,
         "protocol_version": SIM_PROTOCOL_VERSION,
+        "protocol": SIM_PROTOCOL_VERSION,
         "command": list(cmd),
-        "passed": len(errors) == 0,
+        "passed": passed,
+        "compliant": compliant,
+        "verdict": verdict,
+        "certified_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "exit_code": EXIT_OK if compliant else EXIT_NONCOMPLIANT,
         "elapsed_s": round(time.perf_counter() - t_start, 3),
         "errors": errors,
         "warnings": warnings,
@@ -347,11 +456,201 @@ def _finish_report(
     }
 
 
+class CertificationIOError(Exception):
+    """Raised when a certification report / badge / JSON artifact cannot be written."""
+
+
+def _xml_escape(text: Any) -> str:
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def _check_detail(check: Dict[str, Any]) -> str:
+    parts: List[str] = []
+    for key in (
+        "name", "protocol_version", "catalog_size", "build_size", "winner", "turns",
+        "event_count", "matches_per_sec", "matches", "elapsed_s", "exit_code",
+    ):
+        if key in check:
+            parts.append(f"{key}={check[key]}")
+    for e in check.get("errors", []):
+        parts.append(f"error: {e}")
+    for w in check.get("warnings", []):
+        parts.append(f"warn: {w}")
+    return "; ".join(str(p) for p in parts)
+
+
+def render_markdown_report(
+    rep: Dict[str, Any],
+    *,
+    badge_rel_path: Optional[str] = None,
+    json_attachment: Optional[str] = None,
+) -> str:
+    """Render a Markdown certification report from a doctor result dict."""
+    lines: List[str] = []
+    verdict = rep["verdict"]
+    lines.append(f"# SDK Certification Report — {rep['protocol_version']}")
+    lines.append("")
+    if badge_rel_path:
+        lines.append(f"![{_xml_escape(verdict)}]({badge_rel_path})")
+        lines.append("")
+    lines.append(f"**Verdict:** `{verdict}`")
+    lines.append("")
+    command = " ".join(rep["command"]) if rep["command"] else "(none)"
+    meta = [
+        ("Protocol", rep["protocol_version"]),
+        ("Doctor version", rep["doctor_version"]),
+        ("Certified at (UTC)", rep["certified_at"]),
+        ("Command", command),
+        ("Elapsed", f"{rep['elapsed_s']} s"),
+        ("Exit code", str(rep["exit_code"])),
+        ("Compliant", "true" if rep["compliant"] else "false"),
+    ]
+    lines.append("| Field | Value |")
+    lines.append("|---|---|")
+    for k, v in meta:
+        lines.append(f"| {k} | `{v}` |")
+    lines.append("")
+
+    lines.append("## Checks")
+    lines.append("")
+    lines.append("| Check | Status | Detail |")
+    lines.append("|---|---|---|")
+    for cid, check in rep["checks"].items():
+        title, _desc = CHECK_META.get(cid, (cid, ""))
+        status = "PASS" if check.get("passed") else "FAIL"
+        lines.append(f"| {title} (`{cid}`) | {status} | {_check_detail(check)} |")
+    lines.append("")
+
+    if rep["warnings"]:
+        lines.append("## Warnings")
+        lines.append("")
+        for w in rep["warnings"]:
+            lines.append(f"- {w}")
+        lines.append("")
+    if rep["errors"]:
+        lines.append("## Errors")
+        lines.append("")
+        for e in rep["errors"]:
+            lines.append(f"- {e}")
+        lines.append("")
+
+    summary = {
+        "doctor_version": rep["doctor_version"],
+        "protocol": rep["protocol_version"],
+        "verdict": rep["verdict"],
+        "compliant": rep["compliant"],
+        "command": rep["command"],
+        "elapsed_s": rep["elapsed_s"],
+        "checks": {
+            cid: {"passed": c.get("passed"), "errors": c.get("errors", [])}
+            for cid, c in rep["checks"].items()
+        },
+        "errors": rep["errors"],
+        "warnings": rep["warnings"],
+    }
+    if json_attachment:
+        lines.append(f"Full certification JSON: `{json_attachment}`")
+        lines.append("")
+    lines.append("## Raw result summary (JSON)")
+    lines.append("")
+    lines.append("```json")
+    lines.append(json.dumps(summary, indent=2, ensure_ascii=False))
+    lines.append("```")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_badge_svg(rep: Dict[str, Any]) -> str:
+    """Render a shields.io-style SVG compliance badge from a doctor result dict.
+
+    Compliant -> green `verideck.sim.v1 compliant`; non-compliant -> red
+    `verideck.sim.v1 non-compliant`. The SVG is standalone XML with no external
+    references and renders in any browser / Markdown viewer.
+    """
+    compliant = rep["compliant"]
+    label = rep.get("protocol") or rep.get("protocol_version") or SIM_PROTOCOL_VERSION
+    value = VERDICT_COMPLIANT if compliant else VERDICT_NONCOMPLIANT
+    color = "#4c1" if compliant else "#e05d44"
+    label_bg = "#555"
+    font_family = "DejaVu Sans, Verdana, Arial, sans-serif"
+
+    pad = 10
+    char_w = 6.7
+    label_w = int(round(len(label) * char_w)) + 2 * pad
+    value_w = int(round(len(value) * char_w)) + 2 * pad
+    total_w = label_w + value_w
+    height = 20
+    verdict = rep["verdict"]
+
+    def _text(x: int, anchor: str, text: str) -> str:
+        return (
+            f'<text x="{x}" y="14" text-anchor="{anchor}" fill="#ffffff" '
+            f'font-family="{font_family}" font-size="11">{_xml_escape(text)}</text>'
+        )
+
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{total_w}" height="{height}" role="img" '
+        f'aria-label="{_xml_escape(verdict)}">',
+        f"  <title>{_xml_escape(verdict)}</title>",
+        f'  <rect width="{label_w}" height="{height}" rx="3" fill="{label_bg}"/>',
+        f'  <rect x="{label_w}" width="{value_w}" height="{height}" rx="3" fill="{color}"/>',
+        "  " + _text(label_w // 2, "middle", label),
+        "  " + _text(label_w + value_w // 2, "middle", value),
+        "</svg>",
+    ]
+    return "\n".join(parts) + "\n"
+
+
+def write_certification_outputs(
+    rep: Dict[str, Any],
+    *,
+    report_out: Optional[str] = None,
+    badge_out: Optional[str] = None,
+    json_report_out: Optional[str] = None,
+) -> None:
+    """Write Markdown report, SVG badge, and/or full certification JSON.
+
+    Raises CertificationIOError (with an actionable message) if any artifact cannot
+    be written; partial writes are not treated as a protocol failure.
+    """
+    badge_rel: Optional[str] = None
+    if report_out and badge_out:
+        badge_rel = os.path.relpath(str(Path(badge_out)), str(Path(report_out).parent)).replace("\\", "/")
+    try:
+        if report_out:
+            p = Path(report_out)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(
+                render_markdown_report(rep, badge_rel_path=badge_rel, json_attachment=json_report_out),
+                encoding="utf-8",
+            )
+        if badge_out:
+            p = Path(badge_out)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(render_badge_svg(rep), encoding="utf-8")
+        if json_report_out:
+            p = Path(json_report_out)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(rep, indent=2, ensure_ascii=False), encoding="utf-8")
+    except OSError as exc:
+        raise CertificationIOError(
+            f"Failed to write certification output: {type(exc).__name__}: {exc}"
+        ) from exc
+
+
 def _run_self_test() -> int:
     # 1. Positive polyglot checks: Python LoCM + C++20 Arena (if built) + Node.js template (if node installed)
     locm_cmd = [sys.executable, str(REPO_ROOT / "examples" / "locm_stdio_server.py"), "--serve", "--variant", "baseline"]
     r_py = diagnose_simulator(locm_cmd, bench_matches=20)
     assert r_py["passed"], f"Python LoCM server failed doctor: {r_py}"
+    assert r_py["compliant"] and r_py["protocol"] == SIM_PROTOCOL_VERSION, f"Certification fields malformed: {r_py}"
+    assert r_py["verdict"] == f"{SIM_PROTOCOL_VERSION} {VERDICT_COMPLIANT}", f"Unexpected verdict: {r_py['verdict']}"
 
     arena_bins = [
         REPO_ROOT / "build" / "Release" / "verideck_cpp_arena_demo.exe",
@@ -423,6 +722,9 @@ def _run_self_test() -> int:
     )
     r_bv = diagnose_simulator([sys.executable, "-c", badver_code], rpc_timeout_sec=3.0)
     assert not r_bv["passed"] and any("protocol_version" in e for e in r_bv["errors"]), f"Doctor failed version check: {r_bv}"
+    for neg in (r_nd, r_cr, r_hg, r_bv):
+        assert not neg["compliant"], f"Negative run mislabeled compliant: {neg}"
+        assert neg["verdict"] == f"{SIM_PROTOCOL_VERSION} {VERDICT_NONCOMPLIANT}", f"Unexpected non-compliant verdict: {neg['verdict']}"
 
     # 1b. Static field-consistency of all 4 polyglot templates vs verideck.sim.v1.schema.json (Direction A+D)
     tpl = check_templates_against_schema()
@@ -438,14 +740,22 @@ def _run_self_test() -> int:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # Ergonomic alias: `sim_protocol.py certify --cmd ...` behaves identically to the flat flags.
+    if raw and raw[0] == "certify":
+        raw = raw[1:]
+
     ap = argparse.ArgumentParser(description=f"VeriDeck v{DOCTOR_VERSION} External Simulator Protocol Doctor ({SIM_PROTOCOL_VERSION})")
     ap.add_argument("--cmd", default=None, help="External JSON-Stdio server command string to diagnose")
     ap.add_argument("--rpc-timeout", type=float, default=10.0, help="Per-RPC timeout seconds")
     ap.add_argument("--bench-matches", type=int, default=40, help="Throughput probe match count")
-    ap.add_argument("--out-json", default=None, help="Optional diagnostic report JSON path")
+    ap.add_argument("--out-json", default=None, help="Optional diagnostic report JSON path (legacy alias)")
+    ap.add_argument("--report-out", default=None, help="Write Markdown certification report to PATH")
+    ap.add_argument("--badge-out", default=None, help="Write SVG compliance badge to PATH")
+    ap.add_argument("--json-report", default=None, help="Write full certification JSON to PATH")
     ap.add_argument("--self-test", action="store_true", help="Run positive polyglot + 4 adversarial negative self-tests")
     ap.add_argument("--check-templates", action="store_true", help="Static field-consistency check: 4 polyglot templates vs verideck.sim.v1 schema")
-    args = ap.parse_args(argv)
+    args = ap.parse_args(raw)
 
     if args.self_test:
         return _run_self_test()
@@ -460,6 +770,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     rep = diagnose_simulator(cmd_tokens, rpc_timeout_sec=float(args.rpc_timeout), bench_matches=int(args.bench_matches))
     verdict = "PASS" if rep["passed"] else "FAIL"
     print(f"[VeriDeck Protocol Doctor v{DOCTOR_VERSION} ({SIM_PROTOCOL_VERSION})] {verdict} ({rep['elapsed_s']:.2f}s)")
+    print(f"  [certification] {rep['verdict']} | compliant={'true' if rep['compliant'] else 'false'}")
     for k, v in rep["checks"].items():
         st = "PASS" if v.get("passed") else "FAIL"
         extra = ""
@@ -474,9 +785,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"  [WARN] {w}")
     for e in rep["errors"]:
         print(f"  [ERR ] {e}")
+
+    try:
+        write_certification_outputs(
+            rep,
+            report_out=args.report_out,
+            badge_out=args.badge_out,
+            json_report_out=args.json_report,
+        )
+    except CertificationIOError as exc:
+        print(f"  [ERR ] {exc}", file=sys.stderr)
+        return EXIT_CERTIFICATION_IO_ERROR
     if args.out_json:
-        Path(args.out_json).write_text(json.dumps(rep, indent=2, ensure_ascii=False), encoding="utf-8")
-    return 0 if rep["passed"] else 1
+        try:
+            Path(args.out_json).write_text(json.dumps(rep, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError as exc:
+            print(f"  [ERR ] Failed to write --out-json: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return EXIT_CERTIFICATION_IO_ERROR
+    return rep["exit_code"]
 
 
 if __name__ == "__main__":

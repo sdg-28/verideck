@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.2.0 Zero-Dependency Python C-ABI Binding (ctypes).
+VeriDeck v6.0.0 Zero-Dependency Python C-ABI Binding (ctypes).
 
 Wraps `libverideck_capi.so` / `verideck_capi.dll` / `libverideck_capi.dylib`
 directly without pybind11 or Cython, exposing deterministic engine stepping,
@@ -486,7 +486,7 @@ class VeriDeckEngine:
 
 def _run_self_test(rules_path: str, lib_path: Optional[str]) -> int:
     with VeriDeckEngine(rules_path=rules_path, lib_path=lib_path) as eng:
-        assert eng.version == "5.2.0", f"Unexpected version: {eng.version}"
+        assert eng.version == "6.0.0", f"Unexpected version: {eng.version}"
         assert eng.card_count > 0
         with eng.init_random_match(deck_size=20, seed=30301) as st, \
              eng.create_ismcts(iterations=64, reuse_subtree=True) as a0, \
@@ -510,7 +510,7 @@ def _run_self_test(rules_path: str, lib_path: Optional[str]) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v5.2.0 Python ctypes C-ABI binding")
+    ap = argparse.ArgumentParser(description="VeriDeck v6.0.0 Python ctypes C-ABI binding")
     ap.add_argument("--self-test", action="store_true", help="Run C-ABI end-to-end self-test")
     ap.add_argument("--rules", default="rules/core_duel.card", help="Ruleset path for self-test")
     ap.add_argument("--lib", default=None, help="Explicit path to libverideck_capi shared library")

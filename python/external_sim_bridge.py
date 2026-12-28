@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.2.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
+VeriDeck v6.0.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,7 +36,7 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "5.2.0"
+BRIDGE_VERSION = "6.0.0"
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 REPLAY_BUNDLE_SCHEMA = "verideck.replay.v1"
 
@@ -219,6 +219,60 @@ class GateThresholds:
         self.cross_version_topup_target_pairs = target
 
 
+# Full-field snapshot of GateThresholds (mirrors replay_bundle.DEFAULT_THRESHOLDS).
+THRESHOLD_FIELDS: Tuple[str, ...] = (
+    "max_first_player_dev",
+    "abs_max_first_player_dev",
+    "max_exploitability",
+    "max_exploit_increase",
+    "max_cross_version_exploit",
+    "cross_version_ci_threshold",
+    "cross_version_topup_ci_floor",
+    "cross_version_topup_target_pairs",
+    "enable_cross_version_topup",
+    "max_otk_rate",
+    "min_entropy_drop",
+)
+
+_BOOL_THRESHOLD_FIELDS = frozenset({"enable_cross_version_topup"})
+_INT_THRESHOLD_FIELDS = frozenset({"cross_version_topup_target_pairs"})
+
+
+def thresholds_to_dict(th: GateThresholds) -> Dict[str, Any]:
+    """Full-field snapshot of the effective thresholds (replay-bundle compatible)."""
+    return {name: getattr(th, name) for name in THRESHOLD_FIELDS}
+
+
+def thresholds_from_mapping(obj: Dict[str, Any]) -> GateThresholds:
+    """Build a GateThresholds from a partial mapping, with strict validation.
+
+    Raises ValueError with a clear message on: unknown key, wrong type (bool/int),
+    non-finite number, or out-of-range value (delegated to ``GateThresholds.__post_init__``).
+    """
+    if not isinstance(obj, dict):
+        raise ValueError("thresholds JSON must be a JSON object")
+    unknown = sorted(set(obj.keys()) - set(THRESHOLD_FIELDS))
+    if unknown:
+        raise ValueError(
+            f"unknown threshold key(s): {', '.join(unknown)}; allowed: {', '.join(THRESHOLD_FIELDS)}"
+        )
+    kwargs: Dict[str, Any] = {}
+    for name, value in obj.items():
+        if name in _BOOL_THRESHOLD_FIELDS:
+            if not isinstance(value, bool):
+                raise ValueError(f"threshold '{name}' must be a boolean, got {value!r}")
+        elif name in _INT_THRESHOLD_FIELDS:
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"threshold '{name}' must be an integer, got {value!r}")
+        else:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"threshold '{name}' must be a finite number, got {value!r}")
+            if not math.isfinite(float(value)):
+                raise ValueError(f"threshold '{name}' must be finite, got {value!r}")
+        kwargs[name] = value
+    return GateThresholds(**kwargs)
+
+
 @dataclass(frozen=True)
 class GateAblationConfig:
     """Component toggles for scientific gate ablation benchmarks (all True in production)."""
@@ -285,6 +339,27 @@ def cross_version_topup_eligible(
         and float(diff_z) >= 2.0
         and not (float(ci_low) > float(thresholds.cross_version_ci_threshold))
         and float(ci_low) >= float(thresholds.cross_version_topup_ci_floor)
+    )
+
+
+def cross_version_break_detected(
+    ci_low: float,
+    exploit: float,
+    causal_delta: float,
+    diff_z: float,
+    thresholds: GateThresholds = GateThresholds(),
+) -> bool:
+    """Final Cross-Version Meta-Break verdict (Stage-2b gate final predicate).
+
+    Mirrors ``evaluate_snapshot_gates`` in cpp/src/patch.cpp. Strict inequalities on
+    ``ci_low > cross_version_ci_threshold``, ``exploit > max_cross_version_exploit``
+    and ``causal_delta > 0.08``; ``diff_z >= 2.0`` is non-strict.
+    """
+    return bool(
+        float(ci_low) > float(thresholds.cross_version_ci_threshold)
+        and float(exploit) > float(thresholds.max_cross_version_exploit)
+        and float(causal_delta) > 0.08
+        and float(diff_z) >= 2.0
     )
 
 
@@ -877,11 +952,34 @@ def run_external_patch_gate(
     elapsed_s = time.perf_counter() - t0
 
     gate_passed = True
+    # v6.0.0: split the aggregate verdict into two scopes so a same-rule control
+    # snapshot can fail the absolute health gate without implying a baseline-relative
+    # regression. `gate_passed` stays the backward-compatible conjunction.
+    absolute_health_gate_passed = True
+    relative_regression_gate_passed = True
     reasons: List[str] = []
+    gate_reasons_scope: List[Dict[str, str]] = []
+
+    def _fail_gate(scope: str, reason: str) -> None:
+        nonlocal gate_passed, absolute_health_gate_passed, relative_regression_gate_passed
+        gate_passed = False
+        if scope == "absolute":
+            absolute_health_gate_passed = False
+        else:
+            relative_regression_gate_passed = False
+        reasons.append(reason)
+        gate_reasons_scope.append({"scope": scope, "reason": reason})
+
+    gate_scope = (
+        "absolute = same-version meta-health limits (infinite loops, absolute seat-skew red-line, "
+        "fast-OTK absolute threshold with a >3pp baseline-worsening guard, "
+        "UNCOUNTERED_THREAT, meta entropy collapse); "
+        "relative = baseline-relative degradation (seat-skew worsening, residual exploitability "
+        "increase, cross-version Meta Break)."
+    )
 
     if pat["infinite_loops"] > 0:
-        gate_passed = False
-        reasons.append(f"Infinite loop detected in patched simulator ({pat['infinite_loops']})")
+        _fail_gate("absolute", f"Infinite loop detected in patched simulator ({pat['infinite_loops']})")
 
     base_pair_p0 = base.pop("_crn_pair_p0", [])
     pat_pair_p0 = pat.pop("_crn_pair_p0", [])
@@ -900,31 +998,26 @@ def run_external_patch_gate(
     else:
         p0_noise_guard = max(0.015, 1.5 * math.sqrt(0.25 / n_mat))
     if pat_p0_dev > thresholds.abs_max_first_player_dev and pat_p0_dev > base_p0_dev + p0_noise_guard:
-        gate_passed = False
-        reasons.append("First-player deviation worsened past absolute red-line")
+        _fail_gate("absolute", "First-player deviation worsened past absolute red-line")
     elif pat_p0_dev > thresholds.max_first_player_dev and pat_p0_dev > base_p0_dev + p0_noise_guard:
-        gate_passed = False
-        reasons.append("First-player deviation regressed above threshold")
+        _fail_gate("relative", "First-player deviation regressed above threshold")
 
     if pat["fast_otk_rate"] > thresholds.max_otk_rate and pat["fast_otk_rate"] > base["fast_otk_rate"] + 0.03:
-        gate_passed = False
-        reasons.append("Fast OTK rate regressed above threshold")
+        _fail_gate("absolute", "Fast OTK rate exceeded absolute threshold and worsened over baseline by >3pp")
 
     if pat["red_team_status"] == "UNCOUNTERED_THREAT" and pat["br_ci_low"] > cfg.exploit_ci_threshold:
-        gate_passed = False
-        reasons.append("Red-Team detected UNCOUNTERED_THREAT after PSRO expansion")
+        _fail_gate("absolute", "Red-Team detected UNCOUNTERED_THREAT after PSRO expansion")
     elif (
         pat["br_ci_low"] > cfg.exploit_ci_threshold
         and pat["exploitability"] > thresholds.max_exploitability
         and pat["exploitability"] > base["exploitability"] + thresholds.max_exploit_increase
     ):
-        gate_passed = False
-        reasons.append("Red-Team residual Hold-out exploitability regressed significantly")
+        _fail_gate("relative", "Red-Team residual Hold-out exploitability regressed significantly")
 
     if base["norm_entropy"] - pat["norm_entropy"] > thresholds.min_entropy_drop and pat["norm_entropy"] < 0.35:
-        gate_passed = False
-        reasons.append(
-            f"Meta diversity collapsed significantly ({base['norm_entropy']:.3f} -> {pat['norm_entropy']:.3f})"
+        _fail_gate(
+            "absolute",
+            f"Meta diversity collapsed significantly ({base['norm_entropy']:.3f} -> {pat['norm_entropy']:.3f})",
         )
 
     # v3.2.1: Cross-Version Meta Break (Patched champions vs Baseline Nash Meta pool, 2-stage Hold-out)
@@ -1197,7 +1290,6 @@ def run_external_patch_gate(
         )
         ho_games = ho_pairs * 2
         cv_exploit = max(0.0, ho_wr - 0.5)
-        cv_ci_threshold = float(thresholds.cross_version_ci_threshold)
         cv_topup_target = min(
             MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS,
             max(ho_pairs, int(thresholds.cross_version_topup_target_pairs)),
@@ -1246,17 +1338,17 @@ def run_external_patch_gate(
             "deck": patched_adapter.format_build(best_cand),
             "witness": twin_wit,
         }
-        if cv_ci_lo > cv_ci_threshold and cv_exploit > thresholds.max_cross_version_exploit and ho_diff > 0.08 and ho_diff_z >= 2.0:
-            gate_passed = False
+        if cross_version_break_detected(cv_ci_lo, cv_exploit, ho_diff, ho_diff_z, thresholds):
             topup_note = (
                 f", hold-out pairs {ho_pairs}->{cv_final_pairs} (power-aware top-up; initial CI low "
                 f"{initial_cv['initial_ci_low']*100:.1f}%)"
                 if top_up_triggered else ""
             )
-            reasons.append(
+            _fail_gate(
+                "relative",
                 f"Cross-Version Meta Break detected: patched build dominates baseline meta "
                 f"({ho_wr*100:.1f}% WR vs {ho_base_wr*100:.1f}% base, +{ho_diff*100:.1f}% causal, z={ho_diff_z:.2f}, "
-                f"95% CI low {cv_ci_lo*100:.1f}%, exploit +{cv_exploit*100:.1f}%{topup_note})"
+                f"95% CI low {cv_ci_lo*100:.1f}%, exploit +{cv_exploit*100:.1f}%{topup_note})",
             )
 
     # Guarantee 100% deterministic replayability for every Gate FAIL (including seat-skew, OTK, loop, or entropy failures)
@@ -1358,7 +1450,12 @@ def run_external_patch_gate(
             "note": "Empirical exploitability is a finite-budget Best-Response lower bound; 0% does not prove zero theoretical exploitability.",
         },
         "gate_passed": gate_passed,
+        "absolute_health_gate_passed": absolute_health_gate_passed,
+        "relative_regression_gate_passed": relative_regression_gate_passed,
+        "gate_scope": gate_scope,
+        "gate_reasons_scope": gate_reasons_scope,
         "gate_reasons": reasons,
+        "thresholds": thresholds_to_dict(thresholds),
         "failure_witness": failure_witness,
         "base_loss": base["loss"],
         "patched_loss": pat["loss"],
@@ -1509,7 +1606,7 @@ def save_gate_report(report: Dict[str, Any], out_path: str) -> None:
 
 
 class SubprocessSimAdapter(ExternalGameAdapter):
-    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v5.2.0).
+    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v6.0.0).
 
     Lets any external headless combat binary (Unity/C#, Unreal/C++, Rust, Go,
     Java, Node, or standalone Python server) plug into VeriDeck's MAP-Elites +
@@ -1866,14 +1963,9 @@ class SubprocessSimPool(ExternalGameAdapter):
         self._idle: "queue.Queue[SubprocessSimAdapter]" = queue.Queue()
         self._executor: Optional[concurrent.futures.ThreadPoolExecutor] = None
 
-        try:
-            for _ in range(self.num_workers):
-                w = SubprocessSimAdapter(self.cmd, cwd=cwd, rpc_timeout_sec=self.rpc_timeout_sec)
-                self._workers.append(w)
-                self._idle.put(w)
-        except Exception:
-            self.close()
-            raise
+        self._workers = self._build_workers(cwd)
+        for w in self._workers:
+            self._idle.put(w)
 
         ref = self._workers[0]
         for idx, w in enumerate(self._workers[1:], start=1):
@@ -1892,6 +1984,48 @@ class SubprocessSimPool(ExternalGameAdapter):
         self._id_to_item = ref._id_to_item
         if self.num_workers > 1:
             self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=self.num_workers)
+
+    def _build_workers(self, cwd: Optional[str]) -> List[SubprocessSimAdapter]:
+        """Construct all worker adapters, returning them in deterministic index order.
+
+        For ``num_workers > 1`` the ``Popen`` + info handshake run concurrently on
+        a temporary thread pool (spawn/pipe waits release the GIL); the returned
+        list still follows index 0..N-1. On any construction failure, workers
+        already built are closed and the temporary executor is shut down before
+        the original exception propagates. ``num_workers <= 1`` keeps the old
+        single-threaded path.
+        """
+        if self.num_workers <= 1:
+            try:
+                return [
+                    SubprocessSimAdapter(
+                        self.cmd, cwd=cwd, rpc_timeout_sec=self.rpc_timeout_sec
+                    )
+                ]
+            except Exception:
+                self._closed = True
+                raise
+
+        def _construct(_idx: int) -> SubprocessSimAdapter:
+            return SubprocessSimAdapter(self.cmd, cwd=cwd, rpc_timeout_sec=self.rpc_timeout_sec)
+
+        build_executor = concurrent.futures.ThreadPoolExecutor(max_workers=self.num_workers)
+        built: List[SubprocessSimAdapter] = []
+        try:
+            futures = [build_executor.submit(_construct, i) for i in range(self.num_workers)]
+            for f in futures:
+                built.append(f.result())
+        except Exception:
+            build_executor.shutdown(wait=True)
+            for w in built:
+                try:
+                    w.close()
+                except Exception:
+                    pass
+            self._closed = True
+            raise
+        build_executor.shutdown(wait=True)
+        return built
 
     def close(self) -> None:
         if self._closed:
@@ -1948,6 +2082,23 @@ class SubprocessSimPool(ExternalGameAdapter):
         finally:
             self._idle.put(w)
 
+    def _simulate_worker_chunk(
+        self,
+        worker: SubprocessSimAdapter,
+        indexed: List[Tuple[int, Tuple[Any, Any, int, bool]]],
+        out: List[Any],
+    ) -> None:
+        """Run one worker's assigned chunk directly, writing results by global index.
+
+        The worker is used exclusively by this thread, so no idle-queue handoff or
+        per-match Future is needed. Results are written to ``out[global_index]``;
+        request order is restored by index backfill, so batch output order is
+        identical to sequential dispatch.
+        """
+        for gi, req in indexed:
+            b0, b1, seed, rec = req
+            out[gi] = worker.simulate_match(b0, b1, seed, record_replay=rec)
+
     def simulate_match(
         self,
         build_p0: Tuple[int, ...],
@@ -1965,7 +2116,38 @@ class SubprocessSimPool(ExternalGameAdapter):
             return []
         if self._executor is None or len(requests) <= 1:
             return [self._run_one(req) for req in requests]
-        return list(self._executor.map(self._run_one, requests))
+
+        n = len(requests)
+        workers = self._workers
+        k = len(workers)
+        chunk_size = (n + k - 1) // k
+        chunks: List[List[Tuple[int, Tuple[Any, Any, int, bool]]]] = [[] for _ in range(k)]
+        for gi, req in enumerate(requests):
+            chunks[min(gi // chunk_size, k - 1)].append((gi, req))
+
+        out: List[Any] = [None] * n
+        futures = [
+            self._executor.submit(self._simulate_worker_chunk, workers[wid], chunk, out)
+            for wid, chunk in enumerate(chunks)
+            if chunk
+        ]
+        first_exc: Optional[BaseException] = None
+        for f in futures:
+            try:
+                f.result()
+            except BaseException as exc:
+                if first_exc is None:
+                    first_exc = exc
+        # Wait for any still-running chunk before returning; the pool itself is
+        # left open for the caller to reuse or close.
+        if first_exc is not None:
+            for f in futures:
+                try:
+                    f.result()
+                except BaseException:
+                    pass
+            raise first_exc
+        return out  # type: ignore[return-value]
 
 
 def _split_cmd_cli(cmd_str: str) -> List[str]:
@@ -2076,6 +2258,11 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--verify-parity", action="store_true", help="Assert 1w vs Nw bit-for-bit gate parity")
     ap.add_argument("--out-json", default=None, help="Write JSON gate report compatible with analyze_report.py")
     ap.add_argument("--replay-bundle-out", default=None, help="Write a verideck.replay.v1 replay bundle JSON")
+    ap.add_argument(
+        "--thresholds-json",
+        default=None,
+        help="Optional JSON object subset-overriding GateThresholds fields; unknown keys/type/range errors abort",
+    )
     ap.add_argument("--engine-name", default=None, help="Optional external engine name recorded in the replay bundle environment")
     ap.add_argument("--engine-version", default=None, help="Optional external engine/simulator version recorded in the replay bundle environment")
     ap.add_argument("--out-pr-md", default=None, help="Optional GitHub PR Markdown audit summary path")
@@ -2088,6 +2275,15 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
         ap.error("--base-cmd and --patched-cmd must both be non-empty commands")
     workers = max(1, int(args.workers))
     th = GateThresholds()
+    if args.thresholds_json:
+        thresholds_path = Path(args.thresholds_json)
+        if not thresholds_path.exists():
+            ap.error(f"--thresholds-json file not found: {args.thresholds_json}")
+        try:
+            raw_thresholds = json.loads(thresholds_path.read_text(encoding="utf-8"))
+            th = thresholds_from_mapping(raw_thresholds)
+        except (ValueError, json.JSONDecodeError) as exc:
+            ap.error(f"--thresholds-json invalid: {exc}")
     req_target = int(args.cv_topup_target_pairs)
     if bool(args.no_cv_topup) or req_target == 0:
         th.enable_cross_version_topup = False

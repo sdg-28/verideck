@@ -1,7 +1,8 @@
-# Replay Bundle — `verideck.replay.v1` (v6.0-alpha 可信交付层)
+# Replay Bundle — `verideck.replay.v1` (v6.0.0 可信交付层)
 
-**Milestone:** VeriDeck v6.0-alpha · Trusted Delivery Layer — shipped in the backward-compatible
-release **v5.2.0** (MINOR per SemVer §7; v6.0-alpha is a product milestone name, not a SemVer tag).
+**Milestone:** VeriDeck v6.0.0 · Trusted Delivery Layer — evolved from the v5.2.0 layer
+(backward-compatible additions: full 11-field threshold pass-through, optional out-of-band
+GitHub artifact attestation record; see `docs/REPLAY_PROVENANCE.md`).
 
 A **Replay Bundle** is a self-describing, content-addressed record of every input
 needed to rebuild one VeriDeck balance gate call and reproduce its verdict: the
@@ -14,12 +15,14 @@ re-running the same gate through the recorded commands and comparing the verdict
 field-by-field.
 
 > **Honesty boundary (read first).** A bundle guarantees **replayability** and a
-> **content digest**. It is **NOT** a signed provenance container: it carries
-> no cryptographic signature, no identity attestation, and does not claim to
-> detect or resist tampering after the fact. Anyone can edit a bundle and
-> recompute its digest; the digest only proves that two copies of a bundle match
-> each other. It does **not** prove the underlying run was honest, nor that the
-> engine binary is untampered.
+> **content digest**. Its embedded content is **NOT** a signed provenance
+> container: it carries no embedded cryptographic signature or identity
+> attestation, and its digest only proves that two copies of a bundle match each
+> other. Anyone can edit a bundle and recompute its digest. v6.0.0 adds an
+> **optional out-of-band** GitHub OIDC build-provenance attestation record
+> (`provenance` block + external `.attestation.jsonl`); local `validate`/`replay`
+> never require it. It does **not** prove the underlying run was honest, nor
+> that the engine binary is untampered.
 
 ---
 
@@ -44,6 +47,7 @@ JSON Schema: [`docs/schemas/verideck.replay.v1.schema.json`](schemas/verideck.re
 | `verdict` | object | Expected gate outcome: `gate_passed`, `gate_reasons`, `exit_code`, losses, `cross_version`. |
 | `source_report` | object | Source report `mode`, `sha256`, optional `path`. |
 | `replay_contract` | object | `compare_fields`, `tolerance`, `expect_exit_code`, `notes`. |
+| `provenance` | object \| absent | Optional out-of-band build-provenance record (GitHub OIDC artifact attestation). Absent by default; see [REPLAY_PROVENANCE.md](REPLAY_PROVENANCE.md). |
 
 ### `subject`
 
@@ -105,9 +109,18 @@ python python/replay_bundle.py validate bundle.json
 # 2 inconsistent, 1 environment/invocation error
 python python/replay_bundle.py replay bundle.json --out replay_result.json --workers 1
 
+# Diagnostic: compare this thresholds snapshot against the bundle snapshot;
+# bundle records are authoritative, mismatches fail with exit 1.
+python python/replay_bundle.py replay bundle.json --thresholds-json thresholds.json
+
 # In-process self-test (<10s)
 python python/replay_bundle.py --self-test
 ```
+
+`build` accepts `--thresholds-json PATH` to snapshot an explicit threshold
+object; otherwise the snapshot is read from the source report's own `thresholds`
+block, falling back to built-in defaults. Unknown threshold keys or invalid
+ranges are rejected at build time.
 
 C++ `cpp_patch_verify` bundles:
 
@@ -118,10 +131,35 @@ python python/replay_bundle.py build --gate-json cpp_report.json --kind cpp_patc
 python python/replay_bundle.py replay cpp_bundle.json
 ```
 
+### Provenance verification (optional)
+
+```bash
+# Build a bundle carrying a GitHub OIDC build-provenance record (the attestation
+# itself is produced by CI; this only records the scheme/metadata in the bundle)
+python python/replay_bundle.py build --gate-json report.json \
+    --provenance-scheme github-artifact-attestation --out bundle.json
+
+# Attach a provenance record to an existing bundle and re-digest it
+python python/replay_bundle.py provenance-attach bundle.json \
+    --provenance-scheme github-artifact-attestation
+
+# Verify the recorded attestation out-of-band (gh CLI required; absent -> exit 3 SKIP)
+python python/replay_bundle.py verify-provenance bundle.json [--attestation a.jsonl] [--repo sdg-28/verideck]
+
+# Replay with provenance required: aborts (exit 1) when verification cannot succeed
+python python/replay_bundle.py replay bundle.json --require-provenance
+```
+
+Exit codes for `verify-provenance`: `0` attestation verified; `3` skipped (no
+record, or `gh` not installed); `1` verification failed. `replay` maps a failed
+or skipped required provenance to exit `1`; without `--require-provenance`, a
+missing attestation does not block a consistent replay.
+
 The C++ binary is auto-discovered at `build/Release/verideck_cli.exe`,
 `build/verideck_cli.exe`, or `build/verideck_cli`; `--cli PATH` overrides. If no
 binary is present, `build`/`validate` still work; `replay` exits `1` with a
 clear message.
+
 
 ### Producing a bundle during a gate run
 
@@ -152,8 +190,16 @@ python python/external_sim_bridge.py \
   replay reconstructs the same gate call. Named tiers (`tiny`/`fast_ci`/
   `standard`/`thorough`/`research`) and `adaptive` replay via
   `--budget-tier <tier>`; `custom` replays via explicit numeric flags; the patch
-  label is forwarded as `--label`; top-up settings map to `--no-cv-topup` /
-  `--cv-topup-target-pairs`.
+  label is forwarded as `--label`.
+- **Thresholds are restored verbatim.** The bundle records the full 11-field
+  `GateThresholds` snapshot. On replay the external bridge receives the snapshot
+  through a temporary `--thresholds-json` file written into a per-process
+  temporary directory (cleaned up in a `finally` block; no permanent thresholds
+  file is written). The replayed report's own `thresholds` block is compared
+  against the bundle snapshot; a mismatch fails the replay. A `--thresholds-json`
+  flag on the `replay` command line is a **diagnostic check only**: the bundle
+  record stays authoritative, and a supplied snapshot that differs from the
+  bundle aborts with an error instead of silently overriding.
 - `seed_str` is preserved verbatim so 63/64-bit seeds are not truncated by
   JavaScript/53-bit hosts.
 
@@ -161,17 +207,19 @@ python python/external_sim_bridge.py \
 
 1. Validate the bundle (schema + digest).
 2. Rebuild the gate command from `commands.base` / `commands.patched` plus the
-   `determinism` snapshot (external bridge) or the C++ `verify-patch` argv
+   `determinism` snapshot: external bridge with a temporary `--thresholds-json`
+   carrying the recorded threshold snapshot; C++ `verify-patch` argv
    (`--rules`, `--verify-patch`, `--games`, `--iterations`, `--psro-rounds`,
    `--no-red-team` when `red_team_enabled` is false, `--seed`, `--out`;
    `skill_games`/`ablation_pairs`/red-team holdout counts are derived inside
    the binary and are not CLI flags).
 3. Delete any stale temporary report, run the gate to a per-process temporary
-   report under `build/replay_bundle_test/` (removed before each run; a crash
+   report (per-process temp directory, removed in `finally`; a crash
    exit code other than 0/2 raises an error instead of reading stale output),
    then compare. UTF-8 is forced for the child process.
 4. Compare `bundle.verdict` against the replayed report along
-   `replay_contract.compare_fields`; verify the exit code and the witness.
+   `replay_contract.compare_fields`; verify the exit code, the witness, and the
+   report's `thresholds` block against the bundle snapshot.
 5. Report `CONSISTENT` (exit 0) / `INCONSISTENT` (exit 2) / error (exit 1),
    with a field-by-field difference list.
 
@@ -264,10 +312,23 @@ replay command. Reports without a `replay` block render unchanged.
 
 ## 7. Scope and limitations
 
-- External gate replay re-invokes the Python bridge CLI. Thresholds other than
-  the top-up target/enable flag are CLI-defaulted at replay time; the bundle
-  records the snapshot for audit, but the bridge CLI does not expose every
-  threshold as a flag.
+- External gate replay re-invokes the Python bridge CLI. The recorded threshold
+  snapshot is passed through a temporary `--thresholds-json` file (per-process
+  temp dir, cleaned up in `finally`); the bridge applies the full snapshot.
+  On a bridge build that lacks `--thresholds-json`, only the top-up
+  enable/target-pairs settings have dedicated CLI flags; any other non-default
+  threshold aborts the replay rather than silently falling back to defaults.
+- **C++ threshold replay.** The C++ CLI exposes thresholds only through the
+  patch spec JSON `thresholds` object (there is no command-line threshold
+  flag). When a C++ bundle records non-default thresholds, replay reconstructs
+  a temporary patch JSON from the captured original patch, injects the recorded
+  snapshot into its `thresholds` object, and verifies against that temp file.
+  If the original patch file is unavailable, the replay aborts with an explicit
+  error instead of replaying on defaults. The C++ report does not currently
+  emit a `thresholds` block, so the C++ bundle's snapshot reflects the values
+  captured at build time (defaults when the report carries none); the two
+  C++-extras keys `min_skill_wr` and `max_card_abs_delta` are not part of the
+  Python snapshot and are not forwarded.
 - C++ replay reconstructs `--games` / `--iterations` / `--psro-rounds` /
   `--no-red-team` / `--seed` (and `--threads` only if a report records it) from
   the report budget; `skill_games`, `ablation_pairs`, and red-team holdout
@@ -279,3 +340,8 @@ replay command. Reports without a `replay` block render unchanged.
 - The bundle does not sign engine binaries, rules files, or patch files beyond
   recording their sha256 fingerprints; fingerprint equality between two runs
   does not establish provenance.
+- The optional `provenance` block records a GitHub OIDC artifact attestation
+  scheme only; the attestation itself is produced out-of-band by CI and verified
+  by `verify-provenance`. It does not prove the replay logic is correct, does
+  not embed a signature, and is an SLSA build-provenance signal rather than an
+  SLSA L2/L3 certification. See [REPLAY_PROVENANCE.md](REPLAY_PROVENANCE.md).

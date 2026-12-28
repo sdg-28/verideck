@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -189,6 +190,12 @@ bool load_snapshot_cache_file(const std::string& filepath,
                               const CardDatabase& expected_db,
                               uint64_t expected_seed,
                               const PatchVerifyConfig& expected_cfg);
+
+// 纯函数：配对 CRN Hold-out 汇总，与 Python external_sim_bridge.summarize_paired_crn 同口径：
+// 返回 (mean_pat, ci_low, mean_diff, diff_z)；配对 SE 用 ddof=1，ci_low = clamp(mean_pat - 1.96*se_pat, 0, 1)。
+// 供 Stage-2b 跨版本 Hold-out 与双端 parity 单测复用，保证两端在相同输入上给出相同数字。
+std::tuple<double, double, double, double> summarize_paired_crn(
+    const std::vector<double>& pair_pat, const std::vector<double>& pair_diff);
 
 // 纯函数评估核心回归门禁（无限循环、先手偏差、技巧深度、极速斩杀、残余红队、Meta 熵崩塌与跨版本反事实门禁）
 void evaluate_snapshot_gates(PatchVerifyResult& res,

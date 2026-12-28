@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.2.0 Universal External-Engine Multi-Objective Auto-Balancer
+VeriDeck v6.0.0 Universal External-Engine Multi-Objective Auto-Balancer
 (Baseline-Cached Cross-Version Repair + Preservation-Driven RBF Surrogate ES + Rollback Guard + Pareto Frontier).
 
 Automatically tunes continuous (`float`) and discrete (`int`) numeric parameters of ANY
@@ -62,7 +62,7 @@ if str(PY_DIR) not in sys.path:
 import external_sim_bridge as esb  # noqa: E402
 import pr_comment as prc  # noqa: E402
 
-EXT_BALANCER_VERSION = "5.2.0"
+EXT_BALANCER_VERSION = "6.0.0"
 
 
 def _screening_thresholds() -> esb.GateThresholds:
@@ -83,6 +83,55 @@ def _screening_thresholds() -> esb.GateThresholds:
 def _final_confirmation_thresholds() -> esb.GateThresholds:
     """v5.1.0: full production gate thresholds (Direction E top-up ENABLED) for Stage 3 confirmation."""
     return esb.GateThresholds()
+
+
+class _PersistentPoolCache:
+    """Reusable persistent `SubprocessSimPool` instances keyed by rendered command.
+
+    The bridge pool/adapter holds no per-match state between
+    `evaluate_external_snapshot` / `run_external_patch_gate` calls: every RNG seed is
+    derived from `cfg.seed` inside the bridge, and the simulator itself is deterministic
+    in `(build_p0, build_p1, seed)`. A pool spawned for a fixed command can therefore be
+    reused across snapshots and across stages without changing simulated outcomes.
+
+    This avoids the per-candidate pool construct/teardown cycle (spawning
+    `workers` child interpreters/binaries + shutting them down) that dominated the
+    pre-optimization profile. Pools are closed in :meth:`close_all` when the run ends.
+    """
+
+    def __init__(self, workers: int, rpc_timeout: float) -> None:
+        self._workers = max(1, int(workers))
+        self._rpc_timeout = max(0.5, float(rpc_timeout))
+        self._pools: Dict[Tuple[str, ...], esb.SubprocessSimPool] = {}
+        self._order: List[Tuple[str, ...]] = []
+
+    @staticmethod
+    def _key(cmd: Sequence[str]) -> Tuple[str, ...]:
+        return tuple(cmd)
+
+    def get(self, cmd: Sequence[str]) -> esb.SubprocessSimPool:
+        key = self._key(cmd)
+        pool = self._pools.get(key)
+        if pool is not None:
+            # LRU bookkeeping: most-recently-used last.
+            self._order.remove(key)
+            self._order.append(key)
+            return pool
+        pool = esb.SubprocessSimPool(
+            list(key), num_workers=self._workers, rpc_timeout_sec=self._rpc_timeout
+        )
+        self._pools[key] = pool
+        self._order.append(key)
+        return pool
+
+    def close_all(self) -> None:
+        for key in self._order:
+            try:
+                self._pools[key].close()
+            except Exception:
+                pass
+        self._pools.clear()
+        self._order.clear()
 
 
 class RbfSurrogate:
@@ -478,10 +527,17 @@ def _evaluate_candidate(
     cached_ref_snap: Optional[Dict[str, Any]] = None,
     policy: DesignerPolicy = DesignerPolicy(),
     max_edit_cost: float = 0.0,
+    pool_cache: Optional[_PersistentPoolCache] = None,
 ) -> Dict[str, Any]:
     cmd = render_cmd_tokens(cmd_template, params, specs)
     label = _format_params_label(params, specs)
-    with esb.SubprocessSimPool(cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as sim:
+    if pool_cache is not None:
+        sim = pool_cache.get(cmd)
+        own_pool = False
+    else:
+        sim = esb.SubprocessSimPool(cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout)
+        own_pool = True
+    try:
         if ref_sim is not None and cached_ref_snap is not None:
             rep = esb.run_external_patch_gate(
                 ref_sim, sim, cfg=cfg, thresholds=_screening_thresholds(), patch_label=label, cached_base=cached_ref_snap
@@ -496,6 +552,9 @@ def _evaluate_candidate(
             rep = None
             cv = None
             gate_passed = None
+    finally:
+        if own_pool:
+            sim.close()
     bal_loss = compute_target_loss(snap, target, cross_version=cv, gate_passed=gate_passed)
     pres = compute_preservation_audit(params, specs, snap, cached_ref_snap, target, max_edit_cost=max_edit_cost)
     rb = evaluate_patch_rollback_guard(params, specs, snap, cached_ref_snap, pres, target=target, policy=policy)
@@ -557,6 +616,14 @@ def run_external_auto_balance(
     d = len(specs)
     base_params = {sp.name: sp.base for sp in specs}
 
+    # Persistent, reusable pools keyed by rendered command (see `_PersistentPoolCache`).
+    pool_cache = _PersistentPoolCache(workers, rpc_timeout)
+    # Stage-1 candidate evaluation cache: identical (seed, params, reference config,
+    # target/policy/constraints) hits return the previously computed result without
+    # re-spawning engines or re-running games. The key covers every input that can
+    # affect the snapshot; cross-rule / cross-seed results can never collide.
+    eval_cache: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
+
     train_cfg = esb.BridgeConfig(
         pop_size=max(8, train_pop),
         generations=max(2, train_gens),
@@ -594,12 +661,13 @@ def run_external_auto_balance(
     cached_ref_train: Optional[Dict[str, Any]] = None
     try:
         if reference_cmd:
-            ref_train_pool = esb.SubprocessSimPool(reference_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout)
+            ref_train_pool = pool_cache.get(reference_cmd)
             cached_ref_train = esb.evaluate_external_snapshot(ref_train_pool, train_cfg, train_seed)
 
         base_eval = _evaluate_candidate(
             cmd_template, base_params, specs, train_cfg, target, workers, rpc_timeout,
-            ref_sim=ref_train_pool, cached_ref_snap=cached_ref_train, policy=policy, max_edit_cost=max_edit_cost,
+            ref_sim=ref_train_pool, cached_ref_snap=cached_ref_train, policy=policy,
+            max_edit_cost=max_edit_cost, pool_cache=pool_cache,
         )
         if verbose:
             cv_txt = ""
@@ -718,16 +786,28 @@ def run_external_auto_balance(
                     cand[sp.name] = sp.clamp_and_cast(elo + u * (ehi - elo))
                 proposals.append(cand)
 
+            tgt_fp = (
+                target.target_p0_wr, target.target_entropy, target.target_avg_turns,
+                target.max_param_delta_frac, target.max_turn_delta,
+                target.min_preservation_score, target.preservation_weight,
+            )
+            pol_fp = (tuple(policy.forbidden_changes), tuple(policy.protected_mechanics))
+            ref_cmd_fp = tuple(reference_cmd or ())
             for raw_cand in proposals:
                 cand = clamp_params_to_budget(raw_cand, specs, target.max_param_delta_frac, policy)
                 key = tuple(cand[sp.name] for sp in specs)
                 if key in seen_keys:
                     continue
                 seen_keys.add(key)
-                ev = _evaluate_candidate(
-                    cmd_template, cand, specs, train_cfg, target, workers, rpc_timeout,
-                    ref_sim=ref_train_pool, cached_ref_snap=cached_ref_train, policy=policy, max_edit_cost=max_edit_cost,
-                )
+                cache_key = (train_seed, key, ref_cmd_fp, tgt_fp, pol_fp, max_edit_cost)
+                ev = eval_cache.get(cache_key)
+                if ev is None:
+                    ev = _evaluate_candidate(
+                        cmd_template, cand, specs, train_cfg, target, workers, rpc_timeout,
+                        ref_sim=ref_train_pool, cached_ref_snap=cached_ref_train, policy=policy,
+                        max_edit_cost=max_edit_cost, pool_cache=pool_cache,
+                    )
+                    eval_cache[cache_key] = ev
                 evaluated.append(ev)
                 if verbose:
                     cv_s = ""
@@ -758,8 +838,12 @@ def run_external_auto_balance(
             mean_u = new_mean if gen == 0 else (0.75 * new_mean + 0.25 * mean_u)
             sigma_u = np.clip(0.45 * sigma_u + 0.55 * np.maximum(spread, 0.08), 0.06, 0.35)
     finally:
-        if ref_train_pool is not None:
-            ref_train_pool.close()
+        # Pools are deliberately kept alive through Stage 2/3: the bridge pool/adapter
+        # holds no per-match state (every seed derives from cfg.seed), so reference /
+        # baseline / broken-baseline / candidate pools can be reused across stages.
+        # Teardown happens at the two terminal returns below; the adapter `__del__`
+        # still closes any pool leaked on an early exception.
+        ref_train_pool = None
 
     def _within_cost(item: Dict[str, Any]) -> bool:
         return (max_edit_cost <= 0.0) or (float(item["edit_cost"]) <= max_edit_cost + 1e-9)
@@ -814,83 +898,83 @@ def run_external_auto_balance(
     gate_base_cmd = reference_cmd if reference_cmd else render_cmd_tokens(cmd_template, base_params, specs)
     broken_cmd = render_cmd_tokens(cmd_template, base_params, specs)
 
-    with esb.SubprocessSimPool(gate_base_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as b_sim:
-        cached_ho_base = esb.evaluate_external_snapshot(b_sim, ho_cfg, holdout_seed)
-        if reference_cmd:
-            with esb.SubprocessSimPool(broken_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as brk_sim:
-                ho_broken_rep = esb.run_external_patch_gate(
-                    b_sim, brk_sim, cfg=ho_cfg, thresholds=_screening_thresholds(), patch_label="initial_broken", cached_base=cached_ho_base
-                )
-            ho_initial_loss = compute_target_loss(
-                ho_broken_rep["patched"], target,
-                cross_version=ho_broken_rep.get("cross_version"),
-                gate_passed=ho_broken_rep["gate_passed"],
-            )
-        else:
-            ho_initial_loss = compute_target_loss(cached_ho_base, target)
+    b_sim = pool_cache.get(gate_base_cmd)
+    cached_ho_base = esb.evaluate_external_snapshot(b_sim, ho_cfg, holdout_seed)
+    if reference_cmd:
+        brk_sim = pool_cache.get(broken_cmd)
+        ho_broken_rep = esb.run_external_patch_gate(
+            b_sim, brk_sim, cfg=ho_cfg, thresholds=_screening_thresholds(), patch_label="initial_broken", cached_base=cached_ho_base
+        )
+        ho_initial_loss = compute_target_loss(
+            ho_broken_rep["patched"], target,
+            cross_version=ho_broken_rep.get("cross_version"),
+            gate_passed=ho_broken_rep["gate_passed"],
+        )
+    else:
+        ho_initial_loss = compute_target_loss(cached_ho_base, target)
 
-        verified_entries: List[Dict[str, Any]] = []
-        best_champ: Optional[Dict[str, Any]] = None
-        for idx, cand in enumerate(shortlist):
-            c_cmd = render_cmd_tokens(cmd_template, cand["params"], specs)
-            with esb.SubprocessSimPool(c_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as c_sim:
-                rep = esb.run_external_patch_gate(
-                    b_sim, c_sim, cfg=ho_cfg, thresholds=_screening_thresholds(), patch_label=cand["label"], cached_base=cached_ho_base
-                )
-            ho_pat_loss = compute_target_loss(
+    verified_entries: List[Dict[str, Any]] = []
+    best_champ: Optional[Dict[str, Any]] = None
+    for idx, cand in enumerate(shortlist):
+        c_cmd = render_cmd_tokens(cmd_template, cand["params"], specs)
+        c_sim = pool_cache.get(c_cmd)
+        rep = esb.run_external_patch_gate(
+            b_sim, c_sim, cfg=ho_cfg, thresholds=_screening_thresholds(), patch_label=cand["label"], cached_base=cached_ho_base
+        )
+        ho_pat_loss = compute_target_loss(
+            rep["patched"], target,
+            cross_version=rep.get("cross_version"),
+            gate_passed=rep["gate_passed"] if reference_cmd else None,
+        )
+        ho_delta = round(ho_pat_loss - ho_initial_loss, 6)
+        ho_pres = compute_preservation_audit(
+            cand["params"], specs, rep["patched"], rep.get("baseline"), target, max_edit_cost=max_edit_cost
+        )
+        ho_rb = evaluate_patch_rollback_guard(
+            cand["params"], specs, rep["patched"], rep.get("baseline"), ho_pres, target=target, policy=policy
+        )
+        ho_pres_obj = round(
+            ho_pat_loss + max(0.0, float(target.preservation_weight)) * (1.0 - float(ho_pres["mechanic_preservation_score"])),
+            6,
+        )
+        ho_healthy = (
+            _is_snapshot_healthy(
                 rep["patched"], target,
-                cross_version=rep.get("cross_version"),
                 gate_passed=rep["gate_passed"] if reference_cmd else None,
+                ref_snap=rep.get("baseline"),
             )
-            ho_delta = round(ho_pat_loss - ho_initial_loss, 6)
-            ho_pres = compute_preservation_audit(
-                cand["params"], specs, rep["patched"], rep.get("baseline"), target, max_edit_cost=max_edit_cost
+            and ho_rb["passed"]
+            and (ho_delta <= -min_improvement)
+        )
+        entry = {
+            "label": cand["label"],
+            "params": cand["params"],
+            "edit_cost": cand["edit_cost"],
+            "holdout_base_loss": round(ho_initial_loss, 4),
+            "holdout_patched_loss": round(ho_pat_loss, 4),
+            "holdout_loss_delta": round(ho_delta, 4),
+            "holdout_objective": round(ho_pres_obj, 4),
+            "holdout_exploitability": round(float(rep["patched"]["exploitability"]), 4),
+            "mechanic_preservation_score": ho_pres["mechanic_preservation_score"],
+            "game_length_delta": ho_pres["game_length_delta"],
+            "strategy_entropy_delta": ho_pres["strategy_entropy_delta"],
+            "rollback_guard": ho_rb,
+            "holdout_gate_passed": bool(rep["gate_passed"]),
+            "holdout_healthy": bool(ho_healthy),
+            "holdout_report": rep,
+        }
+        if verbose:
+            print(
+                f"  [Hold-out #{idx+1}] {cand['label']:40s} | Cost={cand['edit_cost']:4.2f} | "
+                f"Loss {ho_initial_loss:.4f} -> {ho_pat_loss:.4f} ({ho_delta:+.4f}) | "
+                f"Pres={ho_pres['mechanic_preservation_score']:.3f} | "
+                f"P0={rep['patched']['first_player_wr']*100:.1f}% | Gate={'PASS' if rep['gate_passed'] else 'FAIL'} | "
+                f"Accept={'YES' if ho_healthy else 'NO'}"
             )
-            ho_rb = evaluate_patch_rollback_guard(
-                cand["params"], specs, rep["patched"], rep.get("baseline"), ho_pres, target=target, policy=policy
-            )
-            ho_pres_obj = round(
-                ho_pat_loss + max(0.0, float(target.preservation_weight)) * (1.0 - float(ho_pres["mechanic_preservation_score"])),
-                6,
-            )
-            ho_healthy = (
-                _is_snapshot_healthy(
-                    rep["patched"], target,
-                    gate_passed=rep["gate_passed"] if reference_cmd else None,
-                    ref_snap=rep.get("baseline"),
-                )
-                and ho_rb["passed"]
-                and (ho_delta <= -min_improvement)
-            )
-            entry = {
-                "label": cand["label"],
-                "params": cand["params"],
-                "edit_cost": cand["edit_cost"],
-                "holdout_base_loss": round(ho_initial_loss, 4),
-                "holdout_patched_loss": round(ho_pat_loss, 4),
-                "holdout_loss_delta": round(ho_delta, 4),
-                "holdout_objective": round(ho_pres_obj, 4),
-                "holdout_exploitability": round(float(rep["patched"]["exploitability"]), 4),
-                "mechanic_preservation_score": ho_pres["mechanic_preservation_score"],
-                "game_length_delta": ho_pres["game_length_delta"],
-                "strategy_entropy_delta": ho_pres["strategy_entropy_delta"],
-                "rollback_guard": ho_rb,
-                "holdout_gate_passed": bool(rep["gate_passed"]),
-                "holdout_healthy": bool(ho_healthy),
-                "holdout_report": rep,
-            }
-            if verbose:
-                print(
-                    f"  [Hold-out #{idx+1}] {cand['label']:40s} | Cost={cand['edit_cost']:4.2f} | "
-                    f"Loss {ho_initial_loss:.4f} -> {ho_pat_loss:.4f} ({ho_delta:+.4f}) | "
-                    f"Pres={ho_pres['mechanic_preservation_score']:.3f} | "
-                    f"P0={rep['patched']['first_player_wr']*100:.1f}% | Gate={'PASS' if rep['gate_passed'] else 'FAIL'} | "
-                    f"Accept={'YES' if ho_healthy else 'NO'}"
-                )
-            if ho_healthy and _within_cost(cand):
-                verified_entries.append(entry)
-                if best_champ is None or ho_pres_obj < best_champ["holdout_objective"]:
-                    best_champ = entry
+        if ho_healthy and _within_cost(cand):
+            verified_entries.append(entry)
+            if best_champ is None or ho_pres_obj < best_champ["holdout_objective"]:
+                best_champ = entry
 
     ho_pareto = extract_pareto_front(verified_entries, "holdout_patched_loss")
     pareto_summary = [
@@ -910,6 +994,7 @@ def run_external_auto_balance(
     ]
 
     if best_champ is None:
+        pool_cache.close_all()
         return {
             "version": EXT_BALANCER_VERSION,
             "success": False,
@@ -926,26 +1011,26 @@ def run_external_auto_balance(
     if verbose:
         print(f"\n[ExtAutoBalance] Stage 3/3 Unbiased Final Confirmation (seed={final_seed}) on '{best_champ['label']}'...")
     champ_cmd = render_cmd_tokens(cmd_template, best_champ["params"], specs)
-    with esb.SubprocessSimPool(gate_base_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as b_sim:
-        cached_final_base = esb.evaluate_external_snapshot(b_sim, final_cfg, final_seed)
-        if reference_cmd:
-            with esb.SubprocessSimPool(broken_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as brk_sim:
-                final_broken_rep = esb.run_external_patch_gate(
-                    b_sim, brk_sim, cfg=final_cfg, thresholds=_final_confirmation_thresholds(),
-                    patch_label="initial_broken", cached_base=cached_final_base
-                )
-            final_initial_loss = compute_target_loss(
-                final_broken_rep["patched"], target,
-                cross_version=final_broken_rep.get("cross_version"),
-                gate_passed=final_broken_rep["gate_passed"],
-            )
-        else:
-            final_initial_loss = compute_target_loss(cached_final_base, target)
-        with esb.SubprocessSimPool(champ_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as c_sim:
-            final_rep = esb.run_external_patch_gate(
-                b_sim, c_sim, cfg=final_cfg, thresholds=_final_confirmation_thresholds(),
-                patch_label=best_champ["label"], cached_base=cached_final_base
-            )
+    b_sim = pool_cache.get(gate_base_cmd)
+    cached_final_base = esb.evaluate_external_snapshot(b_sim, final_cfg, final_seed)
+    if reference_cmd:
+        brk_sim = pool_cache.get(broken_cmd)
+        final_broken_rep = esb.run_external_patch_gate(
+            b_sim, brk_sim, cfg=final_cfg, thresholds=_final_confirmation_thresholds(),
+            patch_label="initial_broken", cached_base=cached_final_base
+        )
+        final_initial_loss = compute_target_loss(
+            final_broken_rep["patched"], target,
+            cross_version=final_broken_rep.get("cross_version"),
+            gate_passed=final_broken_rep["gate_passed"],
+        )
+    else:
+        final_initial_loss = compute_target_loss(cached_final_base, target)
+    c_sim = pool_cache.get(champ_cmd)
+    final_rep = esb.run_external_patch_gate(
+        b_sim, c_sim, cfg=final_cfg, thresholds=_final_confirmation_thresholds(),
+        patch_label=best_champ["label"], cached_base=cached_final_base
+    )
 
     final_pat_loss = compute_target_loss(
         final_rep["patched"], target,
@@ -990,6 +1075,7 @@ def run_external_auto_balance(
             f"Gate={'PASS' if final_rep['gate_passed'] else 'FAIL'} | Confirmed={'PASS' if final_ok else 'FAIL'}"
         )
 
+    pool_cache.close_all()
     return {
         "version": EXT_BALANCER_VERSION,
         "success": bool(final_ok),

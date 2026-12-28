@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.2.0 Real Open-Source Engine Case Study: Essence-Wars 0.12.0 (third-party Rust card-battle engine).
+VeriDeck v6.0.0 Real Open-Source Engine Case Study: Essence-Wars 0.12.0 (third-party Rust card-battle engine).
 
 Unlike the earlier `examples/locm_stdio_server.py` / `examples/mock_stdio_combat_server.py` servers —
 which are VeriDeck-authored re-implementations *inspired by* real genres — this case study drives a
@@ -15,7 +15,8 @@ What this script measures on the real engine (all reproducible with fixed seeds)
      (essence_duel+greedy, attrition+greedy, essence_duel+random) via `analyze_report.analyze_external_telemetry`
      (home-advantage Bradley-Terry MM, empirical-Bayes payoff, Nash / alpha-Rank, Wilson tags).
   4. Real `run_external_patch_gate` runs over two independent `SubprocessSimPool`s of the real engine:
-       - control_same_rules        : essence_duel+greedy vs essence_duel+greedy (identical real rules)
+       - control_identical_rules_absolute_health: essence_duel+greedy vs essence_duel+greedy
+         (identical real rules; FAIL here is an absolute meta-health gate, not a relative regression)
        - mode_switch_duel_attrition: essence_duel+greedy vs attrition+greedy (engine-native rule mode switch)
        - policy_swap_greedy_random : essence_duel+greedy vs essence_duel+random (engine-native bot policy swap)
      Verdicts are REPORTED AS OBSERVED (not asserted); see the honest-boundary section of the report.
@@ -63,8 +64,8 @@ TELEMETRY_CONFIGS: List[Tuple[str, str, str]] = [
 
 GATE_SCENARIOS: List[Dict[str, Any]] = [
     {
-        "key": "control_same_rules",
-        "desc": "Control: identical real rules (essence_duel + greedy) vs identical (essence_duel + greedy), two independent subprocess pools",
+        "key": "control_identical_rules_absolute_health",
+        "desc": "Control: identical real rules (essence_duel + greedy) vs identical (essence_duel + greedy), two independent subprocess pools; any FAIL here is an absolute meta-health gate, not a cross-version relative regression",
         "base_flags": ["--game-mode", "essence_duel", "--policy", "greedy"],
         "patched_flags": ["--game-mode", "essence_duel", "--policy", "greedy"],
     },
@@ -191,7 +192,11 @@ def run_gate_scenario(
         "key": scenario["key"],
         "desc": scenario["desc"],
         "gate_passed": bool(rep["gate_passed"]),
+        "absolute_health_gate_passed": bool(rep.get("absolute_health_gate_passed", True)),
+        "relative_regression_gate_passed": bool(rep.get("relative_regression_gate_passed", True)),
+        "gate_scope": str(rep.get("gate_scope", "")),
         "gate_reasons": list(rep["gate_reasons"]),
+        "gate_reasons_scope": list(rep.get("gate_reasons_scope") or []),
         "elapsed_s": float(rep["elapsed_s"]),
         "cv_br_wr": float(cv.get("br_wr", 0.5)),
         "cv_base_wr": float(cv.get("base_wr", 0.5)),
@@ -295,7 +300,7 @@ def render_report(
     ver = ew_adapter.PINNED_ENGINE_VERSION
     md: List[str] = []
     md += [
-        "# VeriDeck v5.2.0 Real Open-Source Engine Case Study: Essence-Wars",
+        "# VeriDeck v6.0.0 Real Open-Source Engine Case Study: Essence-Wars",
         "",
         "First non-self-built third-party engine integration case for VeriDeck's `verideck.sim.v1` protocol",
         "and `verideck.telemetry.v1` meta audit (Direction C of `docs/NEXT_STEPS.md` §5).",
@@ -405,7 +410,11 @@ def render_report(
     md += ["", "### 3.1 Gate reasons & witness (verbatim)", ""]
     for g in gates:
         md += [f"**`{g['key']}`** — verdict **{'PASS' if g['gate_passed'] else 'FAIL'}**"
-               + (f", baseline snapshot == patched snapshot: `{g['snapshot_equal']}`" if g["key"] == "control_same_rules" else "")]
+               + (f", baseline snapshot == patched snapshot: `{g['snapshot_equal']}`"
+                  if g["key"] == "control_identical_rules_absolute_health" else "")
+               + (f"; absolute-health gate: **{'PASS' if g['absolute_health_gate_passed'] else 'FAIL'}**, "
+                  f"relative-regression gate: **{'PASS' if g['relative_regression_gate_passed'] else 'FAIL'}**"
+                  if not g["gate_passed"] else "")]
         if g["gate_reasons"]:
             for r in g["gate_reasons"]:
                 md.append(f"- {r}")
@@ -430,14 +439,19 @@ def render_report(
         "",
         "These three verdicts are reported as measured; none is tuned or asserted:",
         "",
-        f"1. **`control_same_rules` → {'PASS' if g_ctrl['gate_passed'] else 'FAIL'}** — with two identical real-engine pools the",
+        f"1. **`control_identical_rules_absolute_health` → {'PASS' if g_ctrl['gate_passed'] else 'FAIL'}** — with two identical real-engine pools the",
         f"   baseline and patched snapshots are identical (`snapshot_equal={g_ctrl['snapshot_equal']}`), so the gate is deterministic;",
-        "   any failure here comes from absolute meta-health criteria applied to the real shipped engine. Observed reasons: "
-        + ("; ".join(g_ctrl["gate_reasons"]) if g_ctrl["gate_reasons"] else "(none)") + ".",
+        "   any failure here comes from the absolute meta-health criteria applied to the real shipped engine, NOT from a",
+        "   cross-version relative regression (the patched state is the same build as baseline, so there is no degradation to",
+        f"   measure). Observed scope-tagged reasons: "
+        + ("; ".join(f"[{r.get('scope', '?')}] {r.get('reason', '')}" for r in g_ctrl["gate_reasons_scope"])
+           if g_ctrl["gate_reasons_scope"] else ("; ".join(g_ctrl["gate_reasons"]) if g_ctrl["gate_reasons"] else "(none)")) + ".",
         "   The real `essence_duel` GreedyBot meta contains a dominant deck that Red-Team PSRO cannot counter within the",
         "   12-deck build space, so the gate refuses an unhealthy shipped meta even with zero diff — i.e. the gate is not a",
-        "   rubber stamp for third-party engines. This is an **absolute meta-health gate**, not a baseline-relative regression:",
-        f"   identical rules still FAIL because the patched state itself is unhealthy. Top-up triggered: `{g_ctrl['cv_topup_triggered']}`",
+        "   rubber stamp for third-party engines. This is an **absolute meta-health gate** (`absolute_health_gate_passed=False`),",
+        f"   not a baseline-relative regression (`relative_regression_gate_passed={'True' if g_ctrl['relative_regression_gate_passed'] else 'False'}`):",
+        "   identical rules still FAIL because the patched state itself is unhealthy. Top-up triggered: "
+        f"`{g_ctrl['cv_topup_triggered']}`"
         "   (causal diff is 0, so the top-up predicate can never fire on identical rules).",
         f"2. **`mode_switch_duel_attrition` → {'PASS' if g_mode['gate_passed'] else 'FAIL'}** — measured causal counterfactual for the",
         f"   patched best-response deck: {mode_final_txt}; patched red-team status `{g_mode['pat_red_status']}` with empirical "
@@ -560,7 +574,7 @@ def render_report(
 
 def run_self_test() -> int:
     t0 = time.perf_counter()
-    print("=== VeriDeck v5.2.0 Essence-Wars Real-Engine Case Study Self-Test ===")
+    print("=== VeriDeck v6.0.0 Essence-Wars Real-Engine Case Study Self-Test ===")
     try:
         ew = ew_adapter._load_engine()
     except RuntimeError as exc:
@@ -602,7 +616,7 @@ def run_self_test() -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v5.2.0 Essence-Wars Real Open-Source Engine Case Study")
+    ap = argparse.ArgumentParser(description="VeriDeck v6.0.0 Essence-Wars Real Open-Source Engine Case Study")
     ap.add_argument("--seed", type=int, default=CASE_STUDY_SEED)
     ap.add_argument("--workers", type=int, default=2, help="SubprocessSimPool worker count per pool (>=1)")
     ap.add_argument("--telemetry-seeds", type=int, default=8, help="Seed count for the telemetry round-robin per configuration")

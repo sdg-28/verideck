@@ -1,4 +1,4 @@
-# VeriDeck v5.2.0 Real Open-Source Engine Case Study: Essence-Wars
+# VeriDeck v6.0.0 Real Open-Source Engine Case Study: Essence-Wars
 
 First non-self-built third-party engine integration case for VeriDeck's `verideck.sim.v1` protocol
 and `verideck.telemetry.v1` meta audit (Direction C of `docs/NEXT_STEPS.md` §5).
@@ -18,16 +18,18 @@ and `verideck.telemetry.v1` meta audit (Direction C of `docs/NEXT_STEPS.md` §5)
 ## 1. Protocol Conformance (`verideck doctor`)
 
 ```
-[VeriDeck Protocol Doctor v5.2.0 (verideck.sim.v1)] PASS (2.20s)
+[VeriDeck Protocol Doctor v6.0.0 (verideck.sim.v1)] PASS (2.06s)
+  [certification] verideck.sim.v1 compliant | compliant=true
   [PASS] handshake_info | name=EssenceWars_0.12.0_essence_duel_greedy | proto=verideck.sim.v1 | catalog=12 | build_size=1
   [PASS] single_simulate
   [PASS] determinism
   [PASS] replay_witness | events=87
-  [PASS] throughput_probe | 145.2 matches/sec (40 matches in 0.2754s)
+  [PASS] throughput_probe | 149.9 matches/sec (40 matches in 0.2669s)
+  [PASS] robustness
   [PASS] graceful_quit
 ```
 
-- doctor exit code: **0** (3.49s); command: `python python/verideck_cli.py doctor --cmd 'python examples/essence_wars_stdio_server.py --serve'`
+- doctor exit code: **0** (3.38s); command: `python python/verideck_cli.py doctor --cmd 'python examples/essence_wars_stdio_server.py --serve'`
 - Adapter calibration table reproduced exactly from a fresh full round-robin: **True**
 
 ## 2. Real Deck Meta Audit (`verideck.telemetry.v1` → `analyze_report.analyze_external_telemetry`)
@@ -102,13 +104,13 @@ not a VeriDeck balance verdict on the engine itself.
 
 | Scenario | Base → Patched | Verdict | Cross-Ver WR vs Base (Δ, z, CI low, exploit) | Meta entropy | Exploitability | Red-Team status | Witness | Time |
 | :--- | :--- | :---: | :--- | :--- | :--- | :--- | :--- | ---: |
-| `control_same_rules` | Control: identical real rules (essence_duel + greedy) vs identical (essence_duel + greedy), two independent subprocess pools | **FAIL** | 75.0% vs 75.0% (+0.0%, z=0.00, CI low 61.8%, +25.0%) | 0.460→0.460 | 34.4%→34.4% | UNCOUNTERED_THREAT→UNCOUNTERED_THREAT | red_team_psro seed=5596029660178280275 P0=archon_burst P1=sovereign_lifesteal patched=0/17T | 17.8s |
-| `mode_switch_duel_attrition` | Engine-native rule mode switch: essence_duel + greedy vs attrition + greedy | **PASS** | 58.9% vs 35.4% (+23.4%, z=7.93, CI low 51.3%, +8.9%, top-up 24→96p) | 0.460→0.472 | 34.4%→0.0% | UNCOUNTERED_THREAT→ABSORBED_BY_META | twin seed=1652194364861511114 br=plague_volatile vs meta=deathmaster_assassin base=1/31T patched=0/31T flip=True | 22.1s |
-| `policy_swap_greedy_random` | Engine-native bot policy swap: essence_duel + greedy vs essence_duel + random | **FAIL** | 85.4% vs 29.2% (+56.2%, z=8.11, CI low 71.6%, +35.4%) | 0.460→0.320 | 34.4%→9.4% | UNCOUNTERED_THREAT→ROBUST_META | cross_version_twin seed=1652194364861511114 P0=plague_volatile P1=deathmaster_assassin base=1/31T patched=0/31T | 9.6s |
+| `control_identical_rules_absolute_health` | Control: identical real rules (essence_duel + greedy) vs identical (essence_duel + greedy), two independent subprocess pools; any FAIL here is an absolute meta-health gate, not a cross-version relative regression | **FAIL** | 75.0% vs 75.0% (+0.0%, z=0.00, CI low 61.8%, +25.0%) | 0.460→0.460 | 34.4%→34.4% | UNCOUNTERED_THREAT→UNCOUNTERED_THREAT | red_team_psro seed=5596029660178280275 P0=archon_burst P1=sovereign_lifesteal patched=0/17T | 15.5s |
+| `mode_switch_duel_attrition` | Engine-native rule mode switch: essence_duel + greedy vs attrition + greedy | **PASS** | 58.9% vs 35.4% (+23.4%, z=7.93, CI low 51.3%, +8.9%, top-up 24→96p) | 0.460→0.472 | 34.4%→0.0% | UNCOUNTERED_THREAT→ABSORBED_BY_META | twin seed=1652194364861511114 br=plague_volatile vs meta=deathmaster_assassin base=1/31T patched=0/31T flip=True | 19.8s |
+| `policy_swap_greedy_random` | Engine-native bot policy swap: essence_duel + greedy vs essence_duel + random | **FAIL** | 85.4% vs 29.2% (+56.2%, z=8.11, CI low 71.6%, +35.4%) | 0.460→0.320 | 34.4%→9.4% | UNCOUNTERED_THREAT→ROBUST_META | cross_version_twin seed=1652194364861511114 P0=plague_volatile P1=deathmaster_assassin base=1/31T patched=0/31T | 8.3s |
 
 ### 3.1 Gate reasons & witness (verbatim)
 
-**`control_same_rules`** — verdict **FAIL**, baseline snapshot == patched snapshot: `True`
+**`control_identical_rules_absolute_health`** — verdict **FAIL**, baseline snapshot == patched snapshot: `True`; absolute-health gate: **FAIL**, relative-regression gate: **PASS**
 - Red-Team detected UNCOUNTERED_THREAT after PSRO expansion
 - witness replay (first lines): `EssenceWars 0.12.0 | mode=essence_duel | policy=greedy | P0=archon_burst vs P1=sovereign_lifesteal | seed=5596029660178280275` … last: `Result: P0 wins on turn 17 (r0=1.0, r1=-1.0)` (logged lines=62)
 
@@ -116,7 +118,7 @@ not a VeriDeck balance verdict on the engine itself.
 - gate_reasons: (none)
 - witness replay (first lines): `EssenceWars 0.12.0 | mode=attrition | policy=greedy | P0=plague_volatile vs P1=deathmaster_assassin | seed=1652194364861511114` … last: `Result: P0 wins on turn 31 (r0=1.0, r1=-1.0)` (logged lines=137)
 
-**`policy_swap_greedy_random`** — verdict **FAIL**
+**`policy_swap_greedy_random`** — verdict **FAIL**; absolute-health gate: **PASS**, relative-regression gate: **FAIL**
 - Cross-Version Meta Break detected: patched build dominates baseline meta (85.4% WR vs 29.2% base, +56.2% causal, z=8.11, 95% CI low 71.6%, exploit +35.4%)
 - witness replay (first lines): `EssenceWars 0.12.0 | mode=essence_duel | policy=random | P0=plague_volatile vs P1=deathmaster_assassin | seed=1652194364861511114` … last: `Result: P0 wins on turn 31 (r0=1.0, r1=-1.0)` (logged lines=138)
 
@@ -124,14 +126,16 @@ not a VeriDeck balance verdict on the engine itself.
 
 These three verdicts are reported as measured; none is tuned or asserted:
 
-1. **`control_same_rules` → FAIL** — with two identical real-engine pools the
+1. **`control_identical_rules_absolute_health` → FAIL** — with two identical real-engine pools the
    baseline and patched snapshots are identical (`snapshot_equal=True`), so the gate is deterministic;
-   any failure here comes from absolute meta-health criteria applied to the real shipped engine. Observed reasons: Red-Team detected UNCOUNTERED_THREAT after PSRO expansion.
+   any failure here comes from the absolute meta-health criteria applied to the real shipped engine, NOT from a
+   cross-version relative regression (the patched state is the same build as baseline, so there is no degradation to
+   measure). Observed scope-tagged reasons: [absolute] Red-Team detected UNCOUNTERED_THREAT after PSRO expansion.
    The real `essence_duel` GreedyBot meta contains a dominant deck that Red-Team PSRO cannot counter within the
    12-deck build space, so the gate refuses an unhealthy shipped meta even with zero diff — i.e. the gate is not a
-   rubber stamp for third-party engines. This is an **absolute meta-health gate**, not a baseline-relative regression:
-   identical rules still FAIL because the patched state itself is unhealthy. Top-up triggered: `False`
-   (causal diff is 0, so the top-up predicate can never fire on identical rules).
+   rubber stamp for third-party engines. This is an **absolute meta-health gate** (`absolute_health_gate_passed=False`),
+   not a baseline-relative regression (`relative_regression_gate_passed=True`):
+   identical rules still FAIL because the patched state itself is unhealthy. Top-up triggered: `False`   (causal diff is 0, so the top-up predicate can never fire on identical rules).
 2. **`mode_switch_duel_attrition` → PASS** — measured causal counterfactual for the
    patched best-response deck: 58.9% WR vs 35.4% base (+23.4 pp, z=7.93, CI low 51.3%, exploit +8.9%); patched red-team status `ABSORBED_BY_META` with empirical exploitability 0.0%.
    The gate's cross-version fail condition fires only when ALL of the following hold: `ci_low > 0.54`, `exploit > 0.12`,
@@ -160,7 +164,7 @@ These three verdicts are reported as measured; none is tuned or asserted:
 
 | Scenario | Top-up triggered | Pairs (initial → final) | Initial WR / CI low / exploit | Pooled WR / CI low / exploit | Games | Verdict |
 | :--- | :---: | :--- | :--- | :--- | ---: | :---: |
-| `control_same_rules` | no | 24 → 24 | 75.0% / 61.8% / +25.0% | 75.0% / 61.8% / +25.0% | 48 | **FAIL** |
+| `control_identical_rules_absolute_health` | no | 24 → 24 | 75.0% / 61.8% / +25.0% | 75.0% / 61.8% / +25.0% | 48 | **FAIL** |
 | `mode_switch_duel_attrition` | YES | 24 → 96 | 62.5% / 47.8% / +12.5% | 58.9% / 51.3% / +8.9% | 192 | **PASS** |
 | `policy_swap_greedy_random` | no | 24 → 24 | 85.4% / 71.6% / +35.4% | 85.4% / 71.6% / +35.4% | 48 | **FAIL** |
 

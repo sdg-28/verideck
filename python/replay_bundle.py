@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.0-alpha Trusted Delivery Layer — Replay Bundle (`verideck.replay.v1`).
+VeriDeck v6.0.0 Trusted Delivery Layer — Replay Bundle (`verideck.replay.v1`).
 
 A Replay Bundle is a self-describing, content-addressed record of every input
 required to rebuild one VeriDeck balance gate call and reproduce its verdict:
@@ -27,8 +27,10 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Union
@@ -73,9 +75,35 @@ DEFAULT_THRESHOLDS: Dict[str, Any] = {
 }
 THRESHOLD_FIELDS: List[str] = list(DEFAULT_THRESHOLDS.keys())
 
+# Threshold keys the C++ `verify-patch` patch JSON accepts (cpp/src/patch.cpp
+# parse_patch_json_string). C++ exposes two extra keys not present in the Python
+# GateThresholds (`min_skill_wr`, `max_card_abs_delta`); they are never emitted by
+# the Python bundle snapshot.
+CPP_THRESHOLD_KEYS: List[str] = [
+    "max_first_player_dev", "abs_max_first_player_dev", "max_exploitability",
+    "max_exploit_increase", "max_cross_version_exploit", "min_entropy_drop",
+    "max_otk_rate", "cross_version_ci_threshold", "cross_version_topup_ci_floor",
+    "cross_version_topup_target_pairs", "enable_cross_version_topup",
+]
+
 KIND_EXTERNAL = "external_patch_gate"
 KIND_CPP = "cpp_patch_verify"
 VALID_KINDS = (KIND_EXTERNAL, KIND_CPP)
+
+# Provenance / attestation record (optional block). The bundle never embeds a
+# cryptographic signature; an attestation is produced by CI (GitHub OIDC build
+# provenance) and verified out-of-band. Local validate/replay never require it.
+PROVENANCE_SCHEMES = ("unsigned", "github-artifact-attestation")
+PROVENANCE_STATUSES = ("unsigned", "external-attestation")
+DEFAULT_PROVENANCE_REPO = "sdg-28/verideck"
+PROVENANCE_VERIFY_COMMAND = (
+    "gh attestation verify <bundle.json> -R sdg-28/verideck"
+)
+
+# Replay result / CLI exit codes for provenance verification.
+PROVENANCE_VERIFY_OK = 0
+PROVENANCE_VERIFY_SKIPPED = 3
+PROVENANCE_VERIFY_FAILED = 1
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _ISO_RE = re.compile(
@@ -180,6 +208,9 @@ def _coerce_thresholds(thresholds: Any) -> Dict[str, Any]:
         source = thresholds
     else:
         source = {name: getattr(thresholds, name, None) for name in THRESHOLD_FIELDS}
+    unknown = sorted(set(source.keys()) - set(THRESHOLD_FIELDS))
+    if unknown:
+        raise ValueError(f"unknown threshold key(s): {unknown}")
     for name in THRESHOLD_FIELDS:
         if source.get(name) is not None:
             snapshot[name] = source[name]
@@ -187,8 +218,101 @@ def _coerce_thresholds(thresholds: Any) -> Dict[str, Any]:
     snapshot["cross_version_topup_target_pairs"] = int(
         snapshot["cross_version_topup_target_pairs"]
     )
+    if not isinstance(snapshot["enable_cross_version_topup"], (bool, int)):
+        raise ValueError("thresholds.enable_cross_version_topup must be a boolean")
     snapshot["enable_cross_version_topup"] = bool(snapshot["enable_cross_version_topup"])
+    # Lightweight validation mirroring the bridge/CLI gate rules.
+    for f in THRESHOLD_FIELDS:
+        if f in ("cross_version_topup_target_pairs", "enable_cross_version_topup"):
+            continue
+        if not isinstance(snapshot[f], (int, float)) or isinstance(snapshot[f], bool):
+            raise ValueError(f"thresholds.{f} must be a number")
+    if snapshot["cross_version_topup_target_pairs"] < 1:
+        raise ValueError("thresholds.cross_version_topup_target_pairs must be >= 1")
+    if not (0.0 < snapshot["cross_version_ci_threshold"] <= 1.0):
+        raise ValueError("thresholds.cross_version_ci_threshold must be in (0, 1]")
+    if not (0.0 <= snapshot["cross_version_topup_ci_floor"] <= snapshot["cross_version_ci_threshold"]):
+        raise ValueError("thresholds.cross_version_topup_ci_floor must be in [0, cross_version_ci_threshold]")
     return snapshot
+
+
+def thresholds_non_default(thresholds: Dict[str, Any]) -> List[str]:
+    """Return the recorded threshold keys whose value differs from the built-in defaults."""
+    changed: List[str] = []
+    for name in THRESHOLD_FIELDS:
+        if thresholds.get(name) != DEFAULT_THRESHOLDS[name]:
+            changed.append(name)
+    return changed
+
+
+def compare_thresholds(
+    expected: Dict[str, Any],
+    actual: Any,
+    *,
+    tolerance: float = DEFAULT_TOLERANCE,
+) -> tuple[bool, List[Dict[str, Any]]]:
+    """Compare the bundle threshold snapshot against a replayed report's `thresholds` block.
+
+    Returns `(passed, differences)`. A report without a thresholds block yields
+    `(True, [])` — older producer builds do not record it; the bridge must be at
+    the version that emits it for a full non-default threshold audit.
+    """
+    diffs: List[Dict[str, Any]] = []
+    if actual is None:
+        return True, diffs
+    if not isinstance(actual, dict):
+        return False, [{"field": "thresholds", "expected": "object", "actual": type(actual).__name__,
+                        "reason": "replayed report thresholds block must be an object"}]
+    for name in THRESHOLD_FIELDS:
+        e_val = expected.get(name)
+        if name not in actual:
+            diffs.append({"field": f"thresholds.{name}", "expected": e_val, "actual": "<absent>",
+                          "reason": "threshold absent from replayed report"})
+            continue
+        a_val = actual[name]
+        if isinstance(e_val, bool):
+            if bool(a_val) is not e_val:
+                diffs.append({"field": f"thresholds.{name}", "expected": e_val, "actual": a_val,
+                              "reason": "boolean threshold mismatch"})
+        elif isinstance(e_val, int) and name == "cross_version_topup_target_pairs":
+            if int(a_val) != e_val:
+                diffs.append({"field": f"thresholds.{name}", "expected": e_val, "actual": a_val,
+                              "reason": "integer threshold mismatch"})
+        else:
+            ok, why = _values_equal(e_val, a_val, float(tolerance))
+            if not ok:
+                diffs.append({"field": f"thresholds.{name}", "expected": e_val, "actual": a_val,
+                              "reason": why})
+    return not diffs, diffs
+
+
+def _provenance_block(
+    *,
+    scheme: str,
+    status: Optional[str] = None,
+    attestation_file: Optional[str] = None,
+    verify_command: Optional[str] = None,
+    note: Optional[str] = None,
+) -> Dict[str, Any]:
+    if scheme not in PROVENANCE_SCHEMES:
+        raise ValueError(f"unknown provenance scheme {scheme!r}; valid: {PROVENANCE_SCHEMES}")
+    resolved_status = status or ("unsigned" if scheme == "unsigned" else "external-attestation")
+    if resolved_status not in PROVENANCE_STATUSES:
+        raise ValueError(f"unknown provenance status {resolved_status!r}; valid: {PROVENANCE_STATUSES}")
+    return {
+        "scheme": scheme,
+        "status": resolved_status,
+        "subject": "bundle_file",
+        # The attestation digest is verified against the on-disk bundle file; it is
+        # not embedded here to avoid a self-referential bundle_id cycle.
+        "subject_digest": "",
+        "attestation_file": str(attestation_file or ""),
+        "verify_command": str(verify_command or PROVENANCE_VERIFY_COMMAND),
+        "note": note or (
+            "GitHub OIDC build provenance; attestation is not embedded in the bundle; "
+            "local validate/replay does not require it"
+        ),
+    }
 
 
 def _normalize_witness(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -239,6 +363,11 @@ def build_replay_bundle(
     compiler_version: Optional[str] = None,
     replay_command: Optional[Sequence[str]] = None,
     patch_label: Optional[str] = None,
+    provenance_scheme: Optional[str] = None,
+    provenance_status: Optional[str] = None,
+    attestation_file: Optional[str] = None,
+    verify_command: Optional[str] = None,
+    provenance_note: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Assemble a `verideck.replay.v1` bundle from a source gate report.
 
@@ -252,6 +381,11 @@ def build_replay_bundle(
 
     base_cmd = list(base_cmd or [])
     patched_cmd = list(patched_cmd or [])
+
+    # Thresholds snapshot: explicit argument wins; otherwise read the report's own
+    # `thresholds` block (producer version that records the effective thresholds).
+    thresholds_source = thresholds if thresholds is not None else gate_report.get("thresholds")
+    snapshot = _coerce_thresholds(thresholds_source)
 
     seed = int(gate_report.get("seed", 0))
     seed_str = str(gate_report.get("seed_str", seed))
@@ -301,12 +435,22 @@ def build_replay_bundle(
         compiler_version=compiler_version,
     )
     resolved_producer_version = str(
-        producer_version or gate_report.get("verideck_version") or "5.2.0"
+        producer_version or gate_report.get("verideck_version") or "6.0.0"
     )
 
     replay_argv = list(replay_command or [])
     if kind == KIND_CPP and cli_path and not replay_argv:
         replay_argv = [str(cli_path), "--verify-patch", str(patch_path or "")]
+
+    provenance: Optional[Dict[str, Any]] = None
+    if provenance_scheme:
+        provenance = _provenance_block(
+            scheme=provenance_scheme,
+            status=provenance_status,
+            attestation_file=attestation_file,
+            verify_command=verify_command,
+            note=provenance_note,
+        )
 
     bundle: Dict[str, Any] = {
         "schema": SCHEMA_ID,
@@ -330,7 +474,7 @@ def build_replay_bundle(
             "seed": seed,
             "seed_str": seed_str,
             "search_budget": search_budget,
-            "thresholds": _coerce_thresholds(thresholds),
+            "thresholds": snapshot,
             "budget_tier": str(tier),
         },
         "commands": {
@@ -351,6 +495,7 @@ def build_replay_bundle(
             "expect_exit_code": exit_code,
             "notes": "Float comparisons use absolute tolerance 1e-9; bool/str/list/dict are compared exactly. Bit-for-bit parity assumes the same platform, engine version and floating-point behavior.",
         },
+        **({"provenance": provenance} if provenance else {}),
     }
     bundle["bundle_id"] = bundle_digest(bundle)
     return bundle
@@ -431,6 +576,22 @@ def validate_replay_bundle(bundle: Any) -> List[str]:
             problems.append("determinism.search_budget: must be an object")
         if not isinstance(det.get("thresholds"), dict):
             problems.append("determinism.thresholds: must be an object")
+        else:
+            thr = det["thresholds"]
+            unknown = sorted(set(thr.keys()) - set(THRESHOLD_FIELDS))
+            if unknown:
+                problems.append(f"determinism.thresholds: unknown key(s) {unknown}")
+            for name in THRESHOLD_FIELDS:
+                if name not in thr:
+                    problems.append(f"determinism.thresholds.{name}: missing")
+                elif name == "enable_cross_version_topup":
+                    if not isinstance(thr[name], bool):
+                        problems.append(f"determinism.thresholds.{name}: must be a boolean")
+                elif name == "cross_version_topup_target_pairs":
+                    if not isinstance(thr[name], int) or isinstance(thr[name], bool):
+                        problems.append(f"determinism.thresholds.{name}: must be an integer")
+                elif not isinstance(thr[name], (int, float)) or isinstance(thr[name], bool):
+                    problems.append(f"determinism.thresholds.{name}: must be a number")
         if not isinstance(det.get("budget_tier"), str):
             problems.append("determinism.budget_tier: must be a string")
     else:
@@ -491,6 +652,21 @@ def validate_replay_bundle(bundle: Any) -> List[str]:
             problems.append("replay_contract.notes: must be a string")
     else:
         problems.append("replay_contract: must be an object")
+
+    prov = bundle.get("provenance")
+    if prov is not None:
+        if not isinstance(prov, dict):
+            problems.append("provenance: must be an object")
+        else:
+            if prov.get("scheme") not in PROVENANCE_SCHEMES:
+                problems.append(f"provenance.scheme: must be one of {PROVENANCE_SCHEMES}")
+            if prov.get("status") not in PROVENANCE_STATUSES:
+                problems.append(f"provenance.status: must be one of {PROVENANCE_STATUSES}")
+            if prov.get("subject") != "bundle_file":
+                problems.append("provenance.subject: must be 'bundle_file'")
+            for f in ("subject_digest", "attestation_file", "verify_command", "note"):
+                if f in prov and not isinstance(prov[f], str):
+                    problems.append(f"provenance.{f}: must be a string")
 
     # Digest consistency (tamper detection).
     if isinstance(bundle.get("bundle_id"), str) and _HEX64.match(bundle["bundle_id"]):
@@ -592,10 +768,34 @@ def _find_cpp_cli(cli_path: Optional[str], repo_root: Path) -> Optional[Path]:
     return None
 
 
-def _derive_external_argv(bundle: Dict[str, Any], repo_root: Path, workers: Optional[int], python_exe: str, tmp_json: Path) -> List[str]:
+def _bridge_supports_thresholds_json(bridge_path: Path, python_exe: str) -> bool:
+    """Probe the bridge `--help` for the `--thresholds-json` flag (HkB parallel landing)."""
+    try:
+        proc = subprocess.run(
+            [python_exe, str(bridge_path), "--help"],
+            capture_output=True, text=True, timeout=30,
+            encoding="utf-8", errors="replace",
+        )
+        help_text = (proc.stdout or "") + (proc.stderr or "")
+        return "--thresholds-json" in help_text
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _derive_external_argv(
+    bundle: Dict[str, Any],
+    repo_root: Path,
+    workers: Optional[int],
+    python_exe: str,
+    tmp_json: Path,
+    tmp_dir: Path,
+) -> tuple[List[str], Dict[str, Any]]:
     det = bundle["determinism"]
     sb = det["search_budget"]
+    thr = det["thresholds"]
     bridge = repo_root / "python" / "external_sim_bridge.py"
+    supports_thresholds_json = _bridge_supports_thresholds_json(bridge, python_exe)
+    non_default = thresholds_non_default(thr)
     argv: List[str] = [
         python_exe,
         str(bridge),
@@ -627,21 +827,93 @@ def _derive_external_argv(bundle: Dict[str, Any], repo_root: Path, workers: Opti
             holdout_pairs = sb["holdout_games"] // 2
         if isinstance(holdout_pairs, int):
             argv += ["--holdout-pairs", str(holdout_pairs)]
-    thr = det["thresholds"]
-    if not bool(thr.get("enable_cross_version_topup", True)):
-        argv += ["--no-cv-topup"]
-    elif isinstance(thr.get("cross_version_topup_target_pairs"), int):
-        argv += ["--cv-topup-target-pairs", str(thr["cross_version_topup_target_pairs"])]
-    return argv
+
+    thresholds_file: Optional[Path] = None
+    if supports_thresholds_json:
+        # Full snapshot via a temp JSON file (cleaned up with the replay temp dir).
+        thresholds_file = tmp_dir / "replay_thresholds.json"
+        thresholds_file.write_text(
+            json.dumps(thr, sort_keys=True, ensure_ascii=False), encoding="utf-8"
+        )
+        argv += ["--thresholds-json", str(thresholds_file)]
+    else:
+        # Legacy bridge without the thresholds JSON flag: only the top-up toggle had
+        # dedicated CLI flags. Anything else non-default would be silently dropped,
+        # so refuse rather than replay on defaults.
+        if non_default and any(
+            k not in ("enable_cross_version_topup", "cross_version_topup_target_pairs")
+            for k in non_default
+        ):
+            raise ReplayError(
+                "installed external_sim_bridge.py does not accept `--thresholds-json`, "
+                f"so non-default threshold(s) {non_default} cannot be replayed without "
+                "silently falling back to defaults. Rebuild the bridge from the v6.0 "
+                "codebase, or replay this bundle on the bridge that records thresholds."
+            )
+        if not bool(thr.get("enable_cross_version_topup", True)):
+            argv += ["--no-cv-topup"]
+        elif isinstance(thr.get("cross_version_topup_target_pairs"), int):
+            argv += ["--cv-topup-target-pairs", str(thr["cross_version_topup_target_pairs"])]
+
+    meta = {
+        "thresholds_file": str(thresholds_file) if thresholds_file else None,
+        "bridge_supports_thresholds_json": supports_thresholds_json,
+        "non_default_thresholds": non_default,
+    }
+    return argv, meta
 
 
-def _derive_cpp_argv(bundle: Dict[str, Any], cli: Path, tmp_json: Path) -> List[str]:
+def _derive_cpp_argv(
+    bundle: Dict[str, Any],
+    cli: Path,
+    tmp_json: Path,
+    tmp_dir: Path,
+) -> tuple[List[str], Dict[str, Any]]:
     det = bundle["determinism"]
     sb = det["search_budget"]
     subj = bundle["subject"]
+    thr = det["thresholds"]
+    non_default = thresholds_non_default(thr)
     argv: List[str] = [str(cli), "--rules", str(subj["rules_file"])]
-    if subj.get("patch_file"):
-        argv += ["--verify-patch", str(subj["patch_file"])]
+
+    patch_used: Optional[str] = None
+    temp_patch: Optional[Path] = None
+    original_patch = subj.get("patch_file")
+    if original_patch:
+        patch_used = str(original_patch)
+
+    if non_default:
+        # The C++ CLI exposes thresholds only via the patch JSON `thresholds` object
+        # (cpp/src/patch.cpp); there is no command-line threshold override. Inject the
+        # recorded snapshot into a temp patch JSON derived from the original patch.
+        if not original_patch:
+            raise ReplayError(
+                "C++ verify-patch has no command-line threshold override; the bundle "
+                "records non-default threshold(s) "
+                f"{non_default} but no original patch file was captured, so thresholds "
+                "cannot be injected. Replay on defaults would be wrong — refusing."
+            )
+        orig_path = _resolve_existing(original_patch)
+        if orig_path is None:
+            raise ReplayError(
+                f"C++ original patch file {original_patch!r} is not available; non-default "
+                f"threshold(s) {non_default} cannot be injected into a temp patch JSON."
+            )
+        try:
+            patch_obj = json.loads(orig_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ReplayError(f"C++ original patch JSON unreadable: {exc}") from exc
+        if not isinstance(patch_obj, dict):
+            raise ReplayError("C++ original patch JSON root must be an object")
+        filtered = {k: thr[k] for k in CPP_THRESHOLD_KEYS if k in thr}
+        patch_obj["thresholds"] = filtered
+        temp_patch = tmp_dir / "replay_patch.json"
+        temp_patch.write_text(json.dumps(patch_obj, sort_keys=True, ensure_ascii=False),
+                              encoding="utf-8")
+        patch_used = str(temp_patch)
+
+    if patch_used:
+        argv += ["--verify-patch", str(patch_used)]
     if isinstance(sb.get("games"), int):
         argv += ["--games", str(sb["games"])]
     if isinstance(sb.get("ismcts_iters"), int):
@@ -655,7 +927,11 @@ def _derive_cpp_argv(bundle: Dict[str, Any], cli: Path, tmp_json: Path) -> List[
     if isinstance(sb.get("threads"), int):
         argv += ["--threads", str(sb["threads"])]
     argv += ["--seed", str(det["seed_str"]), "--out", str(tmp_json)]
-    return argv
+    meta = {
+        "temp_patch": str(temp_patch) if temp_patch else None,
+        "non_default_thresholds": non_default,
+    }
+    return argv, meta
 
 
 def _witness_matches(expected: Optional[Dict[str, Any]], actual_report: Dict[str, Any]) -> tuple[bool, List[str]]:
@@ -683,6 +959,58 @@ def _witness_matches(expected: Optional[Dict[str, Any]], actual_report: Dict[str
     return not diffs, diffs
 
 
+def verify_provenance(
+    bundle: Dict[str, Any],
+    *,
+    bundle_path: Optional[Union[str, Path]] = None,
+    attestation: Optional[str] = None,
+    repo: Optional[str] = None,
+    online: bool = False,
+    gh_exe: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Verify the bundle's GitHub OIDC build provenance attestation out-of-band.
+
+    Returns `{status, exit_code, message}`. Exit codes:
+      0 verified; 3 skipped (no record / gh absent); 1 verification failed.
+    `online` is accepted for CLI parity and reserved: `gh attestation verify`
+    performs the network fetch itself; no extra flag is forwarded.
+    """
+    prov = bundle.get("provenance")
+    if not prov:
+        return {
+            "status": "skipped", "exit_code": PROVENANCE_VERIFY_SKIPPED,
+            "message": "bundle carries no provenance record",
+        }
+    gh = gh_exe if gh_exe is not None else shutil.which("gh")
+    if not gh:
+        return {
+            "status": "skipped", "exit_code": PROVENANCE_VERIFY_SKIPPED,
+            "message": "provenance verification skipped: gh not installed",
+        }
+    if bundle_path is None:
+        return {
+            "status": "failed", "exit_code": PROVENANCE_VERIFY_FAILED,
+            "message": "bundle file path is required to verify an attestation",
+        }
+    target = Path(bundle_path)
+    argv = [gh, "attestation", "verify", str(target), "-R", repo or DEFAULT_PROVENANCE_REPO]
+    if attestation:
+        argv += ["--bundle", str(attestation)]
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, timeout=120,
+            encoding="utf-8", errors="replace",
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"status": "failed", "exit_code": PROVENANCE_VERIFY_FAILED,
+                "message": f"gh invocation failed: {exc}"}
+    if proc.returncode == 0:
+        return {"status": "verified", "exit_code": PROVENANCE_VERIFY_OK,
+                "message": "artifact attestation verified"}
+    detail = (proc.stderr or proc.stdout or "gh attestation verify failed").strip()
+    return {"status": "failed", "exit_code": PROVENANCE_VERIFY_FAILED, "message": detail[-500:]}
+
+
 def replay_bundle(
     bundle: Dict[str, Any],
     *,
@@ -691,10 +1019,20 @@ def replay_bundle(
     python_exe: Optional[str] = None,
     timeout: float = 300.0,
     cli_path: Optional[str] = None,
+    thresholds_json: Optional[str] = None,
+    require_provenance: bool = False,
+    bundle_path: Optional[str] = None,
+    provenance_attestation: Optional[str] = None,
+    provenance_repo: Optional[str] = None,
+    provenance_online: bool = False,
 ) -> Dict[str, Any]:
     """Rebuild the gate recorded in `bundle` and compare its verdict.
 
     Returns a result dict; raises ReplayError on environment/invocation failure.
+
+    `thresholds_json` is a diagnostic check only: the bundle snapshot stays
+    authoritative, and a supplied snapshot that differs from the bundle raises
+    ReplayError instead of silently overriding.
     """
     problems = validate_replay_bundle(bundle)
     if problems:
@@ -704,78 +1042,118 @@ def replay_bundle(
     py_exe = python_exe or sys.executable
     kind = bundle["subject"]["kind"]
     expect_rc = int(bundle["replay_contract"]["expect_exit_code"])
+    bundle_thresholds = dict(bundle["determinism"]["thresholds"])
 
-    tmp_dir = root / "build" / "replay_bundle_test"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    tmp_json = tmp_dir / f"replay_report_{os.getpid()}.json"
-    # Never trust a stale report from an earlier replay: remove before invoking the gate.
-    try:
-        if tmp_json.exists():
-            tmp_json.unlink()
-    except OSError:
-        pass
-
-    if kind == KIND_EXTERNAL:
-        argv = _derive_external_argv(bundle, root, workers, py_exe, tmp_json)
-    elif kind == KIND_CPP:
-        cli = _find_cpp_cli(cli_path, root)
-        if cli is None:
+    # Diagnostic snapshot supplied on the command line: must match the bundle; no
+    # silent override of a non-default bundle record.
+    if thresholds_json:
+        try:
+            supplied = _coerce_thresholds(_load_json(Path(thresholds_json)))
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            raise ReplayError(f"cannot read --thresholds-json snapshot: {exc}") from exc
+        ok, thr_diffs = compare_thresholds(bundle_thresholds, supplied, tolerance=DEFAULT_TOLERANCE)
+        if not ok:
             raise ReplayError(
-                "C++ verideck_cli binary not found (looked in build/Release/verideck_cli.exe, "
-                "build/verideck_cli.exe, build/verideck_cli; pass --cli PATH or build the C++ core). "
-                "Bundle build/validate still works without the binary."
+                "--thresholds-json snapshot does not match the bundle snapshot; bundle "
+                "records are authoritative, refusing to override. Differences: "
+                + "; ".join(f"{d['field']}: expected={d['expected']} actual={d['actual']}" for d in thr_diffs)
             )
-        argv = _derive_cpp_argv(bundle, cli, tmp_json)
-    else:
-        raise ReplayError(f"unsupported bundle kind: {kind!r}")
 
-    env = os.environ.copy()
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    t0 = time.perf_counter()
-    try:
-        proc = subprocess.run(
-            argv, cwd=str(root), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout, env=env,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise ReplayError(f"replay gate timed out after {timeout}s: {exc}") from exc
-    elapsed = round(time.perf_counter() - t0, 3)
-
-    if proc.returncode not in (0, 2):
-        raise ReplayError(
-            f"replay gate crashed (rc={proc.returncode})\nstdout={proc.stdout[-2000:]}\nstderr={proc.stderr[-2000:]}"
-        )
-
-    if not tmp_json.exists():
-        raise ReplayError(
-            f"replay gate produced no report at {tmp_json}\nrc={proc.returncode}\n"
-            f"stdout={proc.stdout[-2000:]}\nstderr={proc.stderr[-2000:]}"
-        )
-    actual_report = json.loads(tmp_json.read_text(encoding="utf-8"))
-
-    cmp_result = compare_reports(
-        bundle["verdict"],
-        actual_report,
-        compare_fields=bundle["replay_contract"]["compare_fields"],
-        tolerance=bundle["replay_contract"]["tolerance"],
+    # Optional provenance gate: by default attestation absence is fine; when
+    # `require_provenance` is set, a skip or failure aborts the replay.
+    prov_check = verify_provenance(
+        bundle, bundle_path=bundle_path, attestation=provenance_attestation,
+        repo=provenance_repo, online=provenance_online,
     )
-    witness_ok, witness_diffs = _witness_matches(bundle["witness"], actual_report)
-    rc_ok = proc.returncode == expect_rc
+    if require_provenance and prov_check["exit_code"] != PROVENANCE_VERIFY_OK:
+        raise ReplayError(f"provenance requirement not satisfied: {prov_check['message']}")
 
-    passed = cmp_result["passed"] and witness_ok and rc_ok
-    return {
-        "passed": passed,
-        "exit_code": proc.returncode,
-        "expected_exit_code": expect_rc,
-        "exit_code_ok": rc_ok,
-        "differences": cmp_result["differences"],
-        "witness_matches": witness_ok,
-        "witness_differences": witness_diffs,
-        "replay_report": actual_report,
-        "command": argv,
-        "elapsed_s": elapsed,
-    }
+    tmp_dir_cm = tempfile.TemporaryDirectory(prefix="verideck_replay_")
+    tmp_dir = Path(tmp_dir_cm.name)
+    tmp_json = tmp_dir / "replay_report.json"
+    meta: Dict[str, Any] = {}
+    try:
+        if kind == KIND_EXTERNAL:
+            argv, meta = _derive_external_argv(bundle, root, workers, py_exe, tmp_json, tmp_dir)
+        elif kind == KIND_CPP:
+            cli = _find_cpp_cli(cli_path, root)
+            if cli is None:
+                raise ReplayError(
+                    "C++ verideck_cli binary not found (looked in build/Release/verideck_cli.exe, "
+                    "build/verideck_cli.exe, build/verideck_cli; pass --cli PATH or build the C++ core). "
+                    "Bundle build/validate still works without the binary."
+                )
+            argv, meta = _derive_cpp_argv(bundle, cli, tmp_json, tmp_dir)
+        else:
+            raise ReplayError(f"unsupported bundle kind: {kind!r}")
+
+        env = os.environ.copy()
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        t0 = time.perf_counter()
+        try:
+            proc = subprocess.run(
+                argv, cwd=str(root), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=timeout, env=env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ReplayError(f"replay gate timed out after {timeout}s: {exc}") from exc
+        elapsed = round(time.perf_counter() - t0, 3)
+
+        if proc.returncode not in (0, 2):
+            raise ReplayError(
+                f"replay gate crashed (rc={proc.returncode})\nstdout={proc.stdout[-2000:]}\nstderr={proc.stderr[-2000:]}"
+            )
+
+        if not tmp_json.exists():
+            raise ReplayError(
+                f"replay gate produced no report at {tmp_json}\nrc={proc.returncode}\n"
+                f"stdout={proc.stdout[-2000:]}\nstderr={proc.stderr[-2000:]}"
+            )
+        actual_report = json.loads(tmp_json.read_text(encoding="utf-8"))
+
+        cmp_result = compare_reports(
+            bundle["verdict"],
+            actual_report,
+            compare_fields=bundle["replay_contract"]["compare_fields"],
+            tolerance=bundle["replay_contract"]["tolerance"],
+        )
+        witness_ok, witness_diffs = _witness_matches(bundle["witness"], actual_report)
+        rc_ok = proc.returncode == expect_rc
+
+        # Threshold audit: a report that records a `thresholds` block must match the
+        # bundle snapshot exactly. Older producers omit the block; that is recorded
+        # as `thresholds_checked=False`, not a failure.
+        thr_ok, thr_diffs = compare_thresholds(
+            bundle_thresholds,
+            actual_report.get("thresholds"),
+            tolerance=bundle["replay_contract"]["tolerance"],
+        )
+        thresholds_checked = "thresholds" in actual_report
+
+        passed = cmp_result["passed"] and witness_ok and rc_ok and thr_ok
+        return {
+            "passed": passed,
+            "exit_code": proc.returncode,
+            "expected_exit_code": expect_rc,
+            "exit_code_ok": rc_ok,
+            "differences": cmp_result["differences"],
+            "witness_matches": witness_ok,
+            "witness_differences": witness_diffs,
+            "thresholds_matches": thr_ok,
+            "thresholds_differences": thr_diffs,
+            "thresholds_checked": thresholds_checked,
+            "replay_report": actual_report,
+            "command": argv,
+            "elapsed_s": elapsed,
+            "meta": meta,
+            "provenance": prov_check,
+        }
+    finally:
+        try:
+            tmp_dir_cm.cleanup()
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------------- #
@@ -804,22 +1182,29 @@ def _cmd_build(args: argparse.Namespace) -> int:
         patched_cmd = [cli] if cli else []
         base_cmd = [cli] if cli else []
 
-    bundle = build_replay_bundle(
-        report,
-        base_cmd=base_cmd,
-        patched_cmd=patched_cmd,
-        kind=args.kind,
-        rules_path=args.rules_file,
-        patch_path=args.patch_file,
-        thresholds=thresholds,
-        budget_tier=args.budget_tier,
-        cli_path=args.cli,
-        producer_version=report.get("verideck_version") or "5.2.0",
-        engine_name=args.engine_name,
-        engine_version=args.engine_version,
-        source_report_path=args.gate_json,
-        patch_label=args.patch_label,
-    )
+    try:
+        bundle = build_replay_bundle(
+            report,
+            base_cmd=base_cmd,
+            patched_cmd=patched_cmd,
+            kind=args.kind,
+            rules_path=args.rules_file,
+            patch_path=args.patch_file,
+            thresholds=thresholds,
+            budget_tier=args.budget_tier,
+            cli_path=args.cli,
+            producer_version=report.get("verideck_version") or "6.0.0",
+            engine_name=args.engine_name,
+            engine_version=args.engine_version,
+            source_report_path=args.gate_json,
+            patch_label=args.patch_label,
+            provenance_scheme=args.provenance_scheme,
+            attestation_file=args.attestation_file,
+            verify_command=args.verify_command,
+        )
+    except ValueError as exc:
+        print(f"[ERROR] invalid bundle option: {exc}", file=sys.stderr)
+        return 1
     problems = validate_replay_bundle(bundle)
     if problems:
         print("[ERROR] built bundle is invalid:", file=sys.stderr)
@@ -856,6 +1241,12 @@ def _cmd_replay(args: argparse.Namespace) -> int:
             python_exe=args.python_exe,
             timeout=args.timeout,
             cli_path=args.cli,
+            thresholds_json=args.thresholds_json,
+            require_provenance=args.require_provenance,
+            bundle_path=args.bundle_json,
+            provenance_attestation=args.provenance_attestation,
+            provenance_repo=args.provenance_repo,
+            provenance_online=args.online,
         )
     except ReplayError as exc:
         print(f"[ERROR] replay failed: {exc}", file=sys.stderr)
@@ -868,14 +1259,70 @@ def _cmd_replay(args: argparse.Namespace) -> int:
 
     status = "CONSISTENT" if result["passed"] else "INCONSISTENT"
     print(f"[Replay] {status} | rc={result['exit_code']} (expect {result['expected_exit_code']}) | {result['elapsed_s']}s")
+    prov = result.get("provenance") or {}
+    if prov:
+        print(f"  - provenance: {prov['status']} ({prov['exit_code']}) — {prov['message']}")
     if not result["exit_code_ok"]:
         print(f"  - exit code mismatch: expected {result['expected_exit_code']}, got {result['exit_code']}")
+    if not result["thresholds_checked"]:
+        print("  - thresholds: producer report does not record a thresholds block; threshold audit skipped")
     for d in result["differences"]:
+        print(f"  - {d['field']}: expected={d['expected']!r} actual={d['actual']!r} ({d['reason']})")
+    for d in result["thresholds_differences"]:
         print(f"  - {d['field']}: expected={d['expected']!r} actual={d['actual']!r} ({d['reason']})")
     for w in result["witness_differences"]:
         print(f"  - witness: {w}")
     if not result["passed"]:
         return 2
+    return 0
+
+
+def _cmd_verify_provenance(args: argparse.Namespace) -> int:
+    bundle = _load_json(Path(args.bundle_json))
+    problems = validate_replay_bundle(bundle)
+    prov_record_problems = [p for p in problems if p.startswith("provenance")]
+    if prov_record_problems:
+        print("[INVALID] provenance record:", file=sys.stderr)
+        for p in prov_record_problems:
+            print(f"  - {p}", file=sys.stderr)
+        return 1
+    result = verify_provenance(
+        bundle,
+        bundle_path=args.bundle_json,
+        attestation=args.attestation,
+        repo=args.repo,
+        online=args.online,
+    )
+    print(f"[Provenance] {result['status']} (exit {result['exit_code']}) — {result['message']}")
+    return result["exit_code"]
+
+
+def _cmd_provenance_attach(args: argparse.Namespace) -> int:
+    """Attach a provenance record to an existing bundle and recompute its digest."""
+    bundle = _load_json(Path(args.bundle_json))
+    try:
+        block = _provenance_block(
+            scheme=args.provenance_scheme,
+            status=args.provenance_status,
+            attestation_file=args.attestation_file,
+            verify_command=args.verify_command,
+        )
+    except ValueError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+    bundle["provenance"] = block
+    bundle["bundle_id"] = bundle_digest(bundle)
+    problems = validate_replay_bundle(bundle)
+    if problems:
+        print("[ERROR] attached bundle is invalid:", file=sys.stderr)
+        for p in problems:
+            print(f"  - {p}", file=sys.stderr)
+        return 1
+    out = Path(args.out) if args.out else Path(args.bundle_json)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(bundle, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[Replay Bundle] provenance {block['scheme']} attached -> {out}")
+    print(f"  bundle_id={bundle['bundle_id'][:16]}…")
     return 0
 
 
@@ -946,13 +1393,36 @@ def _self_test() -> int:
     assert bundle["replay_contract"]["tolerance"] == DEFAULT_TOLERANCE
     assert bundle["verdict"]["exit_code"] == 0
 
+    # 6. Provenance: optional block absent by default; attached bundle validates;
+    #    tampering the provenance block is caught by the digest; gh-missing skips.
+    assert "provenance" not in bundle, "default bundle carries no provenance record"
+    prov_bundle = build_replay_bundle(
+        synthetic, base_cmd=["mock", "--serve"], patched_cmd=["mock", "--serve"],
+        kind=KIND_EXTERNAL, provenance_scheme="github-artifact-attestation",
+    )
+    assert not validate_replay_bundle(prov_bundle), f"provenance bundle invalid: {validate_replay_bundle(prov_bundle)}"
+    assert prov_bundle["provenance"]["scheme"] == "github-artifact-attestation"
+    assert prov_bundle["provenance"]["status"] == "external-attestation"
+    tampered_prov = json.loads(json.dumps(prov_bundle))
+    tampered_prov["provenance"]["attestation_file"] = "other.jsonl"
+    assert any("digest does not match" in p for p in validate_replay_bundle(tampered_prov))
+    skip_no_record = verify_provenance(bundle, gh_exe="")
+    assert skip_no_record["exit_code"] == PROVENANCE_VERIFY_SKIPPED
+    skip_no_gh = verify_provenance(prov_bundle, gh_exe="", bundle_path="bundle.json")
+    assert skip_no_gh["exit_code"] == PROVENANCE_VERIFY_SKIPPED, skip_no_gh
+    try:
+        _provenance_block(scheme="nonsense")
+        raise AssertionError("invalid provenance scheme accepted")
+    except ValueError:
+        pass
+
     print("[PASS] replay_bundle self-test: schema, digest stability, tamper detection, "
-          "canonical order, compare tolerance all OK")
+          "canonical order, compare tolerance, provenance all OK")
     return 0
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v6.0-alpha Replay Bundle builder/validator/replayer")
+    ap = argparse.ArgumentParser(description="VeriDeck v6.0.0 Replay Bundle builder/validator/replayer")
     sub = ap.add_subparsers(dest="command")
 
     p_build = sub.add_parser("build", help="Build a replay bundle from a gate report JSON")
@@ -969,6 +1439,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_build.add_argument("--patch-label", default=None)
     p_build.add_argument("--budget-tier", default=None)
     p_build.add_argument("--thresholds-json", default=None, help="Optional thresholds snapshot JSON")
+    p_build.add_argument("--provenance-scheme", choices=list(PROVENANCE_SCHEMES), default=None,
+                         help="Optional provenance record: 'unsigned' or 'github-artifact-attestation'")
+    p_build.add_argument("--attestation-file", default=None,
+                         help="Optional attestation file name recorded in the provenance block")
+    p_build.add_argument("--verify-command", default=None,
+                         help="Override the recorded `gh attestation verify` command string")
 
     p_val = sub.add_parser("validate", help="Validate a replay bundle")
     p_val.add_argument("bundle_json")
@@ -980,6 +1456,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_rep.add_argument("--python-exe", default=None)
     p_rep.add_argument("--timeout", type=float, default=300.0)
     p_rep.add_argument("--cli", default=None, help="cpp_patch_verify: verideck_cli path")
+    p_rep.add_argument("--thresholds-json", default=None,
+                       help="Diagnostic check: compare this thresholds snapshot against the "
+                            "bundle snapshot; bundle records are authoritative, mismatches fail")
+    p_rep.add_argument("--require-provenance", action="store_true",
+                       help="Abort replay unless provenance verification succeeds (default: attestation optional)")
+    p_rep.add_argument("--provenance-attestation", default=None,
+                       help="Optional local attestation bundle (.jsonl) passed to `gh attestation verify`")
+    p_rep.add_argument("--provenance-repo", default=None, help="GitHub owner/repo for attestation verification")
+    p_rep.add_argument("--online", action="store_true",
+                       help="Reserved: accepted for CLI parity; `gh attestation verify` controls its own fetch")
+
+    p_prov = sub.add_parser("verify-provenance", help="Verify the bundle's artifact attestation out-of-band")
+    p_prov.add_argument("bundle_json")
+    p_prov.add_argument("--attestation", default=None, help="Optional local attestation bundle (.jsonl)")
+    p_prov.add_argument("--repo", default=None, help="GitHub owner/repo (default sdg-28/verideck)")
+    p_prov.add_argument("--online", action="store_true", help="Reserved; accepted for CLI parity")
+
+    p_att = sub.add_parser("provenance-attach", help="Attach a provenance record to an existing bundle and re-digest")
+    p_att.add_argument("bundle_json")
+    p_att.add_argument("--out", default=None, help="Rewrite bundle in place when omitted")
+    p_att.add_argument("--provenance-scheme", choices=list(PROVENANCE_SCHEMES), required=True)
+    p_att.add_argument("--provenance-status", choices=list(PROVENANCE_STATUSES), default=None)
+    p_att.add_argument("--attestation-file", default=None)
+    p_att.add_argument("--verify-command", default=None)
 
     ap.add_argument("--self-test", action="store_true", help="Run in-process self-test (<10s)")
 
@@ -992,6 +1492,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _cmd_validate(args)
     if args.command == "replay":
         return _cmd_replay(args)
+    if args.command == "verify-provenance":
+        return _cmd_verify_provenance(args)
+    if args.command == "provenance-attach":
+        return _cmd_provenance_attach(args)
     ap.print_help()
     return 1
 

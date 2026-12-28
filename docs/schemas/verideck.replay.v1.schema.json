@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://verideck.dev/schemas/verideck.replay.v1.schema.json",
-  "title": "VeriDeck Replay Bundle (verideck.replay.v1) — v6.0-alpha Trusted Delivery Layer",
+  "title": "VeriDeck Replay Bundle (verideck.replay.v1) — v6.0.0 Trusted Delivery Layer",
   "description": "Content-addressed, self-describing record of every input needed to rebuild one VeriDeck balance gate call and reproduce its verdict. A bundle guarantees replayability and a content digest; it is NOT a signed provenance container and does not claim tamper resistance.",
   "type": "object",
   "required": [
@@ -82,7 +82,34 @@
         },
         "thresholds": {
           "type": "object",
-          "description": "GateThresholds full-field snapshot used by the source gate: max_first_player_dev, abs_max_first_player_dev, max_exploitability, max_exploit_increase, max_cross_version_exploit, cross_version_ci_threshold, cross_version_topup_ci_floor, cross_version_topup_target_pairs, enable_cross_version_topup, max_otk_rate, min_entropy_drop."
+          "description": "Full-field GateThresholds snapshot used by the source gate. Every field is recorded; non-default values are restored verbatim on replay. Numeric fields are JSON numbers; the two top-up control fields are an integer and a boolean.",
+          "required": [
+            "max_first_player_dev",
+            "abs_max_first_player_dev",
+            "max_exploitability",
+            "max_exploit_increase",
+            "max_cross_version_exploit",
+            "cross_version_ci_threshold",
+            "cross_version_topup_ci_floor",
+            "cross_version_topup_target_pairs",
+            "enable_cross_version_topup",
+            "max_otk_rate",
+            "min_entropy_drop"
+          ],
+          "properties": {
+            "max_first_player_dev": { "type": "number", "description": "Absolute first-player-deviation tolerance, 0–1." },
+            "abs_max_first_player_dev": { "type": "number", "description": "Absolute ceiling on first-player deviation, 0–1; must be >= max_first_player_dev." },
+            "max_exploitability": { "type": "number", "description": "Absolute exploitability ceiling." },
+            "max_exploit_increase": { "type": "number", "description": "Allowed exploitability increase over baseline." },
+            "max_cross_version_exploit": { "type": "number", "description": "Cross-version exploit ceiling for the meta-break decision." },
+            "cross_version_ci_threshold": { "type": "number", "minimum": 0, "maximum": 1, "description": "Cross-version hold-out CI lower-bound gate, (0, 1]." },
+            "cross_version_topup_ci_floor": { "type": "number", "minimum": 0, "description": "Fuzzy-band lower bound for sequential power-aware top-up, [0, cross_version_ci_threshold]." },
+            "cross_version_topup_target_pairs": { "type": "integer", "minimum": 1, "description": "Target hold-out pair count for the sequential top-up." },
+            "enable_cross_version_topup": { "type": "boolean", "description": "Whether the cross-version sequential top-up is enabled." },
+            "max_otk_rate": { "type": "number", "description": "Allowed one-turn-kill fast OTK rate." },
+            "min_entropy_drop": { "type": "number", "description": "Maximum allowed baseline-to-patched entropy drop." }
+          },
+          "additionalProperties": false
         },
         "budget_tier": { "type": "string", "description": "Named tier (tiny/fast_ci/standard/thorough/research), 'custom', 'adaptive', or the source report's own tier label." }
       },
@@ -142,6 +169,21 @@
         "notes": { "type": "string" }
       },
       "additionalProperties": true
+    },
+    "provenance": {
+      "type": "object",
+      "description": "Optional out-of-band build-provenance record. No cryptographic signature is embedded in the bundle; attestations are produced by CI (GitHub OIDC build provenance) and verified separately. Local validate/replay never require it.",
+      "required": ["scheme", "status", "subject", "subject_digest", "attestation_file", "verify_command", "note"],
+      "properties": {
+        "scheme": { "type": "string", "enum": ["unsigned", "github-artifact-attestation"], "description": "Attestation scheme. `unsigned` means the bundle intentionally records no attestation; `github-artifact-attestation` records a GitHub OIDC build provenance attestation produced out-of-band." },
+        "status": { "type": "string", "enum": ["unsigned", "external-attestation"], "description": "Whether an external attestation was recorded; must not claim a signature that was not produced." },
+        "subject": { "type": "string", "const": "bundle_file" },
+        "subject_digest": { "type": "string", "description": "Reserved; empty by default. The attestation digest is verified against the on-disk bundle file, avoiding a self-referential bundle_id cycle." },
+        "attestation_file": { "type": "string", "description": "Optional expected attestation bundle file name (.jsonl); empty when not captured." },
+        "verify_command": { "type": "string", "description": "Recorded command used to verify the attestation (e.g. `gh attestation verify <bundle.json> -R sdg-28/verideck`)." },
+        "note": { "type": "string" }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": true
