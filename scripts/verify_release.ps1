@@ -32,6 +32,19 @@
 .PARAMETER LogDir
     Log directory (default build/release_verify).
 
+.PARAMETER BuildDir
+    CMake build directory (default build; forwarded as --build-dir).
+
+.PARAMETER Parallel
+    Parallelism for cmake build and ctest (default 0 = Python default 4; forwarded as --parallel).
+
+.PARAMETER List
+    Print the planned step names / conditional steps as JSON and exit (forwarded as --list).
+
+.PARAMETER Python
+    Python interpreter to run verify_release.py and child steps (default: python on PATH;
+    forwarded as --python so child steps use the same interpreter).
+
 .EXAMPLE
     pwsh scripts/verify_release.ps1 -Quick
 .EXAMPLE
