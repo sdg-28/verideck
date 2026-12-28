@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.1.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
+VeriDeck v5.2.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,8 +36,9 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "5.1.0"
+BRIDGE_VERSION = "5.2.0"
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
+REPLAY_BUNDLE_SCHEMA = "verideck.replay.v1"
 
 
 @dataclass
@@ -1508,7 +1509,7 @@ def save_gate_report(report: Dict[str, Any], out_path: str) -> None:
 
 
 class SubprocessSimAdapter(ExternalGameAdapter):
-    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v5.1.0).
+    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v5.2.0).
 
     Lets any external headless combat binary (Unity/C#, Unreal/C++, Rust, Go,
     Java, Node, or standalone Python server) plug into VeriDeck's MAP-Elites +
@@ -1976,6 +1977,61 @@ def _split_cmd_cli(cmd_str: str) -> List[str]:
     return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in ("'", '"') else p for p in parts]
 
 
+def _attach_replay_bundle(
+    rep: Dict[str, Any],
+    *,
+    base_cmd: List[str],
+    pat_cmd: List[str],
+    thresholds: Any,
+    tier: str,
+    bundle_out: Optional[str],
+    engine_name: Optional[str] = None,
+    engine_version: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build a verideck.replay.v1 bundle and attach a lightweight replay pointer to `rep`.
+
+    The bundle is constructed BEFORE any `replay` metadata block is attached to the
+    report, so `source_report.sha256` hashes the report without the replay block.
+    """
+    import replay_bundle as rb  # stdlib-only module in the same python/ directory
+    from pathlib import Path
+    import sys
+
+    bundle = rb.build_replay_bundle(
+        rep,
+        base_cmd=base_cmd,
+        patched_cmd=pat_cmd,
+        kind="external_patch_gate",
+        thresholds=thresholds,
+        budget_tier=tier,
+        producer_name="verideck.external_sim_bridge",
+        producer_version=BRIDGE_VERSION,
+        generator="external_sim_bridge._cli_main",
+        engine_name=engine_name,
+        engine_version=engine_version,
+        replay_command=(
+            [sys.executable, str(Path(__file__).resolve().parent / "replay_bundle.py"), "replay", str(bundle_out)]
+            if bundle_out else []
+        ),
+    )
+    witness = bundle.get("witness")
+    rep["replay"] = {
+        "schema": REPLAY_BUNDLE_SCHEMA,
+        "bundle_digest": bundle["bundle_id"],
+        "commands": dict(bundle["commands"]),
+        "seed_str": bundle["determinism"]["seed_str"],
+        "environment": bundle["environment"],
+        "thresholds": bundle["determinism"]["thresholds"],
+        "witness_seed_str": witness.get("seed_str") if witness else None,
+        "replay_command": list(bundle["commands"].get("replay") or []),
+    }
+    if bundle_out:
+        out = Path(bundle_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(bundle, indent=2, ensure_ascii=False), encoding="utf-8")
+    return bundle
+
+
 def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     import argparse
     from pathlib import Path
@@ -2015,6 +2071,9 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--rpc-timeout", type=float, default=30.0, help="Per-RPC timeout seconds")
     ap.add_argument("--verify-parity", action="store_true", help="Assert 1w vs Nw bit-for-bit gate parity")
     ap.add_argument("--out-json", default=None, help="Write JSON gate report compatible with analyze_report.py")
+    ap.add_argument("--replay-bundle-out", default=None, help="Write a verideck.replay.v1 replay bundle JSON")
+    ap.add_argument("--engine-name", default=None, help="Optional external engine name recorded in the replay bundle environment")
+    ap.add_argument("--engine-version", default=None, help="Optional external engine/simulator version recorded in the replay bundle environment")
     ap.add_argument("--out-pr-md", default=None, help="Optional GitHub PR Markdown audit summary path")
     ap.add_argument("--out-workbench", default=None, help="Optional offline single-file HTML workbench output")
     args = ap.parse_args(argv)
@@ -2052,6 +2111,17 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
             rep = run_external_adaptive_gate(base_sim, pat_sim, seed=int(args.seed), patch_label=args.label, thresholds=th)
         else:
             rep = run_external_patch_gate(base_sim, pat_sim, cfg=cfg, thresholds=th, patch_label=args.label)
+
+    _attach_replay_bundle(
+        rep,
+        base_cmd=base_cmd,
+        pat_cmd=pat_cmd,
+        thresholds=th,
+        tier=tier,
+        bundle_out=args.replay_bundle_out,
+        engine_name=args.engine_name,
+        engine_version=args.engine_version,
+    )
 
     if args.verify_parity and workers > 1:
         with SubprocessSimAdapter(base_cmd, rpc_timeout_sec=args.rpc_timeout) as b1, \

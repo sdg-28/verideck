@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.1.0 博弈论数值平衡全景体检报告生成器
+VeriDeck v5.2.0 博弈论数值平衡全景体检报告生成器
 轻工业仪器美学 (Braun / Teenage Engineering 风格)，零外部 CDN 离线单文件 HTML：
 1. 单卡/实体多维体检表：IS-MCTS 消融 ΔWR / Benjamini-Hochberg FDR q-value / 95% Wilson CI
 2. Home-Advantage Bradley-Terry (去先手偏差强度 pi 与全局先手乘子 gamma) + Empirical Bayes 稀疏矩阵收缩
@@ -15,7 +15,7 @@ import math
 from collections import Counter
 from pathlib import Path
 
-VERIDECK_VERSION = "5.1.0"
+VERIDECK_VERSION = "5.2.0"
 
 
 def wilson_interval(wins: float, total: int, z: float = 1.96) -> tuple[float, float]:
@@ -925,7 +925,7 @@ def render_html(summary: dict, output_path: Path, title_suffix: str = "") -> Non
 <div class="container">
   <header>
     <div>
-      <div class="eyebrow mono">VERIDECK BALANCE DIAGNOSTIC INSTRUMENT / V5.1.0</div>
+      <div class="eyebrow mono">VERIDECK BALANCE DIAGNOSTIC INSTRUMENT / V5.2.0</div>
       <h1>回合制卡牌数值平衡全景体检报告 {html_lib.escape(title_suffix)}</h1>
     </div>
     <div class="meta-bar mono">
@@ -1377,7 +1377,7 @@ def build_ext_duration_hist_svg(durations: list[float], unit: str) -> str:
     return "".join(parts)
 
 
-def render_external_html(summary: dict, output_path: Path, title_suffix: str = "") -> None:
+def render_external_html(summary: dict, output_path: Path, title_suffix: str = "", search_budget: dict | None = None) -> None:
     tag_styles = {
         "OVERPOWERED": "background:#E54D2E;color:#FFFFFF;",
         "UNDERPOWERED": "background:#1D4ED8;color:#FFFFFF;",
@@ -1422,7 +1422,7 @@ def render_external_html(summary: dict, output_path: Path, title_suffix: str = "
     dur_svg = build_ext_duration_hist_svg(summary.get("durations", []), summary.get("duration_unit", "turns"))
 
     title = html_lib.escape(summary["game_name"] + (f" · {title_suffix}" if title_suffix else ""))
-    sb = data.get("search_budget") or {}
+    sb = search_budget or {}
     sb_html = ""
     if sb:
         sb_items = [f"{k}={v}" for k, v in sb.items() if k not in ("note", "exploitability_semantics")]
@@ -1474,6 +1474,7 @@ def render_external_html(summary: dict, output_path: Path, title_suffix: str = "
       <div>{scatter_svg}</div>
       <div>{dur_svg}</div>
     </div>
+    {sb_html}
   </section>
   <section class="panel">
     <h2 style="margin:0 0 10px;font-size:15px;">02 / Entity Audit Table (Home-Advantage BT · Nash · α-Rank · BH FDR)</h2>
@@ -1633,6 +1634,27 @@ def render_patch_verify_html(data: dict, output_path: Path, title_suffix: str = 
   </section>"""
 
     t_suffix = f" — {html_lib.escape(title_suffix)}" if title_suffix else ""
+
+    replay_meta = data.get("replay") or {}
+    replay_html = ""
+    if replay_meta:
+        r_cmds = replay_meta.get("commands") or {}
+        r_base = " ".join(str(x) for x in (r_cmds.get("base") or []))
+        r_patched = " ".join(str(x) for x in (r_cmds.get("patched") or []))
+        r_replay = " ".join(str(x) for x in (replay_meta.get("replay_command") or r_cmds.get("replay") or []))
+        r_env = replay_meta.get("environment") or {}
+        r_digest = str(replay_meta.get("bundle_digest", ""))
+        replay_html = f"""
+  <section class="panel">
+    <h2 style="margin:0 0 8px;font-size:15px;">06 / Replay Bundle · Trusted Replay ({html_lib.escape(str(replay_meta.get('schema', 'verideck.replay.v1')))})</h2>
+    <div style="font-size:12.5px;margin-bottom:6px;">
+      Bundle: <code>{html_lib.escape(r_digest[:16])}…</code> · Seed: <code>{html_lib.escape(str(replay_meta.get('seed_str', '')))}</code> · Engine: <code>{html_lib.escape(str(r_env.get('engine', '')))}</code> · Platform: <code>{html_lib.escape(str(r_env.get('platform', '')))}</code>
+    </div>
+    <div style="font-size:12px;margin-bottom:4px;">Baseline: <code>{html_lib.escape(r_base)}</code></div>
+    <div style="font-size:12px;margin-bottom:4px;">Patched: <code>{html_lib.escape(r_patched)}</code></div>
+    <div style="font-size:12px;">Replay: <code>{html_lib.escape(r_replay)}</code></div>
+  </section>"""
+
     sb = data.get("search_budget") or {}
     sb_html = ""
     if sb:
@@ -1687,7 +1709,7 @@ def render_patch_verify_html(data: dict, output_path: Path, title_suffix: str = 
       <thead><tr><th>Card</th><th>Before</th><th>After</th><th>Baseline ΔWR</th><th>Patched ΔWR</th></tr></thead>
       <tbody>{''.join(card_trs)}</tbody>
     </table>
-  </section>{cv_html}{witness_html}
+  </section>{cv_html}{witness_html}{replay_html}
 </div>
 </body>
 </html>
@@ -1759,7 +1781,7 @@ def main() -> None:
                   f"BT={e['bt_rating']*100:4.1f} Nash={e['nash_weight']*100:5.1f}% aRank={e['alpha_rank']*100:5.1f}% "
                   f"CRN={a_str} q={e['q_value']:.3f}")
         out_html = Path(args.html)
-        render_external_html(ext, out_html, args.title)
+        render_external_html(ext, out_html, args.title, search_budget=data.get("search_budget") or {})
         print(f"\nHTML report generated: {out_html.resolve()}")
         return
 

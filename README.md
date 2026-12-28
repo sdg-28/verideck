@@ -1,4 +1,4 @@
-# VeriDeck v5.1.0 — Automated Balance Regression Testing for Competitive Games
+# VeriDeck v5.2.0 — Automated Balance Regression Testing for Competitive Games
 
 **面向对抗类游戏的自动化平衡回归测试基础设施（C++20 + Python）：在 CI 阶段通过多样化策略搜索（MAP-Elites）与红队反制（Best-Response PSRO）主动发现失衡组合、录制可复现反例见证并阻止失衡补丁合并。**
 
@@ -21,6 +21,7 @@
 | **外部 PvP / MOBA / LoCM 遥测** | **统计审计接入** | 通过 `verideck.telemetry.v1` / CSV 导入，提供 BT-MM、座位均衡 EB、$\alpha$-Rank、BH-FDR 与离线 SVG 报告 |
 | **真实开源卡牌对战引擎 Essence-Wars 0.12.0** (v5.0.0) | **首个第三方真实引擎接入** | `examples/essence_wars_stdio_server.py` 以零核心改动接入 `verideck.sim.v1`（12 个真实牌组为 catalog，`build_size=1`）；`verideck doctor` 6/6 PASS、真实牌组遥测审计与真实规则/策略门禁实测见 `docs/ESSENCE_WARS_INTEGRATION.md` 与 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`（诚实地界见下） |
 | **Sequential Power-Aware Cross-Version Top-up** (v5.1.0) | **门禁统计功效修复** | `Cross-Version Meta Break` 初始 Hold-out（C++ 固定 24 对；Python 24 对，`pop_size>=28` 时 32 对）若 `ci_low∈[0.42,0.54]` 且因果/可利用度条件已满足，则追加独立种子批次至 96 对后池化重算并重新判定（单冠军、一次性、不放松 `0.54` 阈值、不二次追加；C++/Python 同步，阈值可配置）；非严格 group-sequential 矫正，详见条目 21 与诚实边界 |
+| **可重放交付层 `verideck.replay.v1`** (v5.2.0 / 产品里程碑 v6.0-alpha) | **可信交付 / 可重放审计** | 一道门禁的每次调用可由自描述 Replay Bundle 重建：种子、解析后预算（含 named tier/adaptive）、阈值快照、base/patched 引擎命令、确定性见证与期望判定；`python python/replay_bundle.py validate|replay` 一键重放并逐字段比对（容差 `1e-9`，exit 0 一致 / 2 不一致 / 1 错误）；`external_sim_bridge.py --replay-bundle-out` 在门禁运行时直接产出并挂接 HTML `06 / Replay Bundle` 区块；**诚实边界**：内容摘要防意外漂移，不是签名 provenance，不抗篡改；跨平台/跨版本浮点漂移可致合法不一致（详见 `docs/REPLAY_BUNDLE.md`） |
 
 > **边界与局限声明（Honest Scope & Limitations）**：
 > 1. **经验可利用度是有限预算下界**：报告中的 `Empirical Exploitability (Finite-Budget BR Lower Bound)` 取决于具体的搜索种群、代数、PSRO 轮数、MCTS 迭代次数与 Hold-out 局数（详见 JSON/PR 报告中的 `search_budget` 字段）；`0.0%` 仅表示在给定预算内未搜出显著克制策略，**不等同于博弈论意义下证明零可利用度**。
@@ -115,6 +116,14 @@
    - **方向 B**：新增 `scripts/verify_release.ps1`（`-Quick` 快检 / 全量默认，逐步落日志到 `build/release_verify/` 并输出汇总表，任何一步失败退出码 1）；`.github/workflows/verideck-ci.yml` 新增模板一致性/方向 E 单测/Node 模板 doctor 步骤。**诚实披露**：仓库仍**无 remote**、本机无 `gh`，远端双平台 CI **未实际执行**，仅本地 Windows 全量验证。
    - **版本号**：全仓 `5.0.0 → 5.1.0`（**SemVer MINOR**：C++/Python/Node 既有 API、CLI 参数、`verideck.sim.v1` 线协议与 Schema 均未删除或改变语义，新增字段/阈值为向后兼容扩展，`PatchThresholds` 新字段默认值与原硬编码等价，`cache_format_version` 保持 `4.1.0`；与 v4.2.0 收紧校验仍发 MINOR 的项目先例一致。仅当把门禁 PASS/FAIL 结论视为对外冻结契约时才应论证 MAJOR，本项目 README 明确门禁为"辅助回归门禁"，不属此列）。
 
+22. **v5.2.0 可信交付层（产品里程碑 v6.0-alpha，SemVer MINOR）**：
+   - **Replay Bundle `verideck.replay.v1`**：新增 `docs/schemas/verideck.replay.v1.schema.json`（draft 2020-12）、`python/replay_bundle.py`（纯标准库：canonical JSON、`bundle_id` sha256 内容摘要、`build`/`validate`/`replay`/`--self-test`、逐字段比对容差 `1e-9`、退出码 0 一致 / 2 不一致 / 1 错误）、`python/test_replay_bundle.py`（**45 项检查**：schema 正负例、摘要稳定/篡改检出、named tier/adaptive/custom 重放参数映射、witness 优先序、stale 临时报告防护、external mock 端到端生成→校验→重放 CONSISTENT、C++ live replay PASS）与 `docs/REPLAY_BUNDLE.md`；`python/external_sim_bridge.py` 新增 `--replay-bundle-out`（以及 `--engine-name`/`--engine-version`）在门禁运行时直接产出 bundle，并在 report JSON 挂轻量 `replay` 块（**不改动任何统计/门禁数值**）；`python/analyze_report.py` 渲染 `06 / Replay Bundle` HTML 区块；`python/verideck_cli.py` 新增 `replay` 路由。**诚实边界**：内容摘要只保证"两份 bundle 一致 + 可重放"，**不是**签名 provenance（对照 SLSA v1.0 / in-toto 当前属无签名可重放层），不抗篡改；跨平台/跨版本浮点漂移可致合法不一致。
+   - **顺带修复既有缺陷**：`analyze_report.py` 的 `render_external_html` 原引用未定义变量 `data`（`NameError`），导致外部 CSV/报告 HTML 路径在真实 CI 首次实跑即崩溃；已改为显式 `search_budget` 形参并新增 `external-csv-analyze-smoke` 回归步骤。
+   - **跨平台发布回归**：`scripts/verify_release.py` 取代 PowerShell 作为唯一执行图（`--quick` 33 步 / 全量 41 步，`--list` 可查看，`summary.json` schema `verideck.release_verify.v1`），新增 `cpp-verify-patch-cli-smoke`（noop rc0 / broken rc2 / 跨规则缓存守卫）与 `external-csv-analyze-smoke`；`scripts/verify_release.ps1` 改为薄封装原样转发参数；`python/check_utf8.py`（严格 UTF-8、0 个 U+FFFD、0 BOM、`.json` 可解析，`--self-test` 7/7）成为 verify 第 1 步与 CI 步骤。
+   - **CI 重写与首次远端实跑**：`.github/workflows/verideck-ci.yml` 改为单 job `release-verify` matrix（`ubuntu-latest` + `windows-latest`，Python 3.11 / Node 20，`permissions: contents: read`），两个平台跑**同一** `verify_release.py --quick --skip-essence-wars` 执行图并上传 `build/release_verify/`。仓库 `https://github.com/sdg-28/verideck` 已创建并推送 `main` 与既有 tags；**基线 v5.1.0 旧 workflow 首次实跑如实记录**：`ubuntu-latest` 在 Smoke 步骤因上述 `analyze_report.py` `NameError` 失败，`windows-latest` 因 pwsh 多行 `run` 默认不因单条原生命令失败中止而继续执行（掩盖错误）；二者均由新 workflow 修正。双平台新 workflow 结果见 `docs/NEXT_STEPS.md` §4（只记录实际跑完的 run）。
+   - **Power Calibration 基准**：新增 `benchmarks/run_power_calibration.py`（stdlib + numpy，`--self-test` 7/7，全量默认 10 臂 × 200 reps = 2,000 次蒙特卡洛 ~0.6s，其中零效应 2 臂各 200 次共 400 次）与 `benchmarks/POWER_CALIBRATION_REPORT.md`，按 `external_sim_bridge.py` 真实终审谓词/配对统计实测当前门禁的触发率、覆盖率与相对朴素基线的 FNR 改善（**诚实边界**：Monte Carlo 实测不等于解析 α 控制，一次性 top-up 不是 α-spending，详见报告）。
+   - **SemVer 与版本对齐**：正式 SemVer **`5.2.0`（MINOR）**——无既有 API/CLI/线协议/Schema 删改，新增 schema/模块/CLI 子命令均为向后兼容增量；`6.0.0-alpha.x` 按 SemVer §9 属 6.0 主线预发布，用于兼容增量会误导下游，故 `v6.0-alpha` 仅作产品里程碑名（见核实依据 `docs/NEXT_STEPS.md` §1）。全仓版本号对齐 `5.2.0`（`CMakeLists.txt`、`pyproject.toml`、`action.yml`、C++ `c_api`/`main`/`patch`/单测、Python 脚本、双语言 SDK、4 个多语言模板头注、基准脚本），`cache_format_version` 保持 `4.1.0`；历史注释中的 `v5.1.0` 字样保留不动。
+
 ## 快速开始
 
 ### 1. 编译 C++ 引擎（含 `verideck_capi` 动态库）并运行 7 个子系统 CTest（54 组 Release 单元测试）
@@ -193,12 +202,37 @@ python benchmarks/run_essence_wars_case_study.py --self-test   # ~25s 快速完�
 python benchmarks/run_essence_wars_case_study.py --workers 2   # 全量 -> benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md（~3 分钟，含方向 E top-up）
 ```
 
-### 7.2 发布前一键本地回归（v5.1.0）
+### 7.2 发布前一键回归（v5.2.0：跨平台 Python 执行图 + PowerShell 薄封装）
 
-```powershell
-pwsh scripts/verify_release.ps1 -Quick   # 编译 + CTest + 54 组单测 + 全部自测/doctor/模板一致性（约 2–3 分钟）
-pwsh scripts/verify_release.ps1          # 追加全量回归/消融/案例/回放/演练并重生成 canonical 报告
+```bash
+# 跨平台（Linux/macOS/Windows 同一执行图，CI 亦调用它）——快速档 33 步（含 3 个 Essence-Wars 步骤；CI 用 --skip-essence-wars 为 30 步）/ 全量 41 步
+python scripts/verify_release.py --quick
+python scripts/verify_release.py                       # 全量：追加工作台 live、8 场景回归、5-seed 消融、LoCM、实战演练、历史回放、Essence-Wars 案例、Power Calibration 并重生成 canonical 报告
+python scripts/verify_release.py --list --quick        # 只打印执行图，不执行
+python python/check_utf8.py                            # 全仓 UTF-8 / U+FFFD / BOM / JSON 严格检查（亦为 verify 第 1 步）
+# Windows PowerShell 兼容入口（薄封装，参数原样转发到 verify_release.py；-Quick/-List/-SkipCanonical/-SkipEssenceWars/...）
+pwsh scripts/verify_release.ps1 -Quick
 ```
+
+### 7.3 可重放 Replay Bundle（v5.2.0 / v6.0-alpha 可信交付层）
+
+```bash
+# 门禁运行时直接产出 bundle（同时把轻量 replay 元数据块挂到 report JSON 与 HTML 06 区块）
+python python/external_sim_bridge.py \
+  --base-cmd "python examples/mock_stdio_combat_server.py --serve --label base" \
+  --patched-cmd "python examples/mock_stdio_combat_server.py --serve --label clean" \
+  --seed 35001 --pop-size 6 --generations 1 --psro-rounds 1 --holdout-pairs 4 \
+  --out-json report.json --replay-bundle-out bundle.json
+python python/replay_bundle.py validate bundle.json     # schema + bundle_id 摘要校验
+python python/replay_bundle.py replay bundle.json --out replay_result.json   # 重建同一门禁调用并逐字段/见证/退出码比对（0 一致 / 2 不一致 / 1 错误）
+python python/verideck_cli.py replay replay bundle.json # 统一 CLI 入口
+python python/test_replay_bundle.py                     # 45 项检查（含 external 端到端与 C++ live replay）
+# 统计功效标定（Null FPR / FNR）：10 臂 × 200 reps = 2,000 次蒙特卡洛（零效应 2 臂各 200 次，共 400 次）
+python benchmarks/run_power_calibration.py --self-test
+python benchmarks/run_power_calibration.py              # 全量 ~0.6s -> 控制台表；报告见 benchmarks/POWER_CALIBRATION_REPORT.md
+```
+
+规范与诚实边界见 `docs/REPLAY_BUNDLE.md`；功率标定实测与局限见 `benchmarks/POWER_CALIBRATION_REPORT.md`。
 
 ### 8. 运行五子棋连珠引擎或规则扫描
 
@@ -229,3 +263,4 @@ python python/analyze_report.py sv_rule_sweep.json
 - [x] **v3.7.1 ~ v4.2.0**：7 子系统 CTest + 盲测泛化/跨品类盲测 + 两阶段自适应 CI（`fast_ci`→`thorough`）+ 3 品类 30 场景零调参盲测（`adaptive` Recall `24/24`、FPR `0/6`）+ `verideck.project.v1` 统一配置 + 冻结 `verideck.sim.v1` Schema/Doctor + 决策优先双工作台 + 双语言零依赖 SDK（含 Node/Python `--self-test`）+ 历史经典补丁回放（Recall `5/5`、FPR `0/1`）与 provenance 修正 + `--smoke` 报告隔离（详见各版本条目 15–19 与 `docs/HANDOVER.md`）
 - [x] **v5.0.0**：**首个非自研真实开源引擎接入案例（Essence-Wars 0.12.0，MIT）**——`examples/essence_wars_stdio_server.py` 零核心改动接入 `verideck.sim.v1`（12 真实牌组 catalog、`--calibrate` 可复现的实测 `axes`、pin 版本护栏）；`verideck doctor` 6/6 PASS；`verideck.telemetry.v1` 真实牌组审计揭示 55.7–61.9 pp 真实失衡；三场景真实门禁如实报告（control `UNCOUNTERED_THREAT` FAIL / 规则模式切换 `PASS` 且记录 v4.x 假阴性发现 / bot 策略切换 `Cross-Version Meta Break` FAIL 含双生见证）；文档 `docs/ESSENCE_WARS_INTEGRATION.md` 与报告 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`；全仓版本对齐 `5.0.0`（v5.1.0 已对齐 `5.1.0`）
 - [x] **v5.1.0**：**方向 E Sequential Power-Aware Cross-Version Top-up**（`ci_low∈[0.42,0.54]` 单冠军一次性增补至 96 对池化重算，C++/Python 同步，不放松 0.54；新增阈值字段/审计字段/CLI 开关/54 组单测）+ 方向 A（Node SDK 导出 `validateMatchResult`、模板复用、`sim_protocol --check-templates` 4 模板↔schema 静态断言）+ 方向 D（`--report-out` `~` 展开、适配器 `seed_str` 与 random 确定性自测）+ 方向 B（`scripts/verify_release.ps1` 一键回归、CI 新增步骤；远端 CI 因无 remote 未实跑如实披露）；SemVer MINOR；全仓版本对齐 `5.1.0`
+- [x] **v5.2.0（产品里程碑 v6.0-alpha 可信交付层，SemVer MINOR）**：**Replay Bundle `verideck.replay.v1`**（schema/生成器/校验/一键重放/HTML 区块/external 与 C++ 双路径/45 项测试/规范文档，不改既有统计数值）+ **跨平台发布回归**（`scripts/verify_release.py` 统一执行图、`.ps1` 薄封装、`check_utf8.py`）+ **CI 重写与 GitHub 首次实跑**（`sdg-28/verideck` public，ubuntu-latest + windows-latest 同图，修复 `analyze_report.py` 既有 `NameError`）+ **Power Calibration 基准**（`benchmarks/POWER_CALIBRATION_REPORT.md`，2,000 次零效应蒙特卡洛）+ 全仓版本对齐 `5.2.0`；核实报告与对抗审查记录见 `docs/NEXT_STEPS.md`

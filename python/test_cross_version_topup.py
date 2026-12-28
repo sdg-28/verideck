@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.1.0 Direction E focused tests: Sequential Power-Aware Cross-Version Hold-out Top-up.
+VeriDeck v5.2.0 Direction E focused tests: Sequential Power-Aware Cross-Version Hold-out Top-up.
 
 Run: python python/test_cross_version_topup.py  (exit 0 = PASS, 1 = FAIL)
 

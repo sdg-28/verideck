@@ -142,7 +142,7 @@ python benchmarks/run_essence_wars_case_study.py --self-test
 
 产物：
 
-- `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`（正式报告；版本 v5.1.0，含 §3.3 Direction E top-up 审计表）
+- `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`（正式报告；v5.2.0 全量验证时重生成，表头 v5.2.0；含 §3.3 Direction E top-up 审计表，top-up 逻辑自 v5.1.0 起未变）
 - `build/essence_wars_gate_<scenario>.json`（机器可读门禁报告，不提交，可重生成）
 
 ---

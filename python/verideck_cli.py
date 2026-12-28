@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.1.0 Unified Command-Line Interface (`verideck`).
+VeriDeck v5.2.0 Unified Command-Line Interface (`verideck`).
 
 Provides a single ergonomic CLI entry point wrapping all VeriDeck CI/CD, balancing,
 protocol diagnostics, unified project configuration, reporting, workbench, and benchmark workflows:
@@ -15,6 +15,7 @@ protocol diagnostics, unified project configuration, reporting, workbench, and b
   verideck analyze      Analyze C++/external telemetry JSON & emit offline HTML report
   verideck workbench    Launch live local Designer Web Workbench (or --self-test)
   verideck table        Bidirectional CSV/TSV <-> patch.json mapper (`diff`/`apply`/`extract-dsl`)
+  verideck replay       Build / validate / replay a verideck.replay.v1 Replay Bundle (v6.0-alpha)
   verideck drill        Run end-to-end Live Combat Drills (实战演练)
   verideck blind-suite  Run 3-genre 30-scenario blind generalization suite & 5-tier budget curve
   verideck version      Print VeriDeck version & available runtime capabilities
@@ -26,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-VERIDECK_CLI_VERSION = "5.1.0"
+VERIDECK_CLI_VERSION = "5.2.0"
 PY_DIR = Path(__file__).resolve().parent
 REPO_ROOT = PY_DIR.parent
 
@@ -48,6 +49,7 @@ def _print_help() -> None:
     print("  analyze       Generate statistical/HTML diff & telemetry balance report")
     print("  workbench     Launch local HTTP Designer Workbench (supports --self-test / --no-cli)")
     print("  table         Bidirectional balance CSV/TSV <-> patch.json mapper")
+    print("  replay        Build / validate / replay a verideck.replay.v1 Replay Bundle (v6.0-alpha)")
     print("  drill         Run end-to-end Live Combat Drills (CCG + C++20 5D + LoCM + Polyglot)")
     print("  blind-suite   Run 3-genre 30-scenario blind generalization suite & 5-tier budget curve")
     print("  version       Display VeriDeck version and local binary status")
@@ -95,6 +97,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "analyze": PY_DIR / "analyze_report.py",
         "workbench": PY_DIR / "workbench.py",
         "table": PY_DIR / "table_patch_mapper.py",
+        "replay": PY_DIR / "replay_bundle.py",
         "drill": REPO_ROOT / "benchmarks" / "run_live_combat_drill.py",
         "blind-suite": REPO_ROOT / "benchmarks" / "run_blind_suite_v38.py",
     }

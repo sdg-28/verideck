@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verideck.dev/schemas/verideck.replay.v1.schema.json",
+  "title": "VeriDeck Replay Bundle (verideck.replay.v1) — v6.0-alpha Trusted Delivery Layer",
+  "description": "Content-addressed, self-describing record of every input needed to rebuild one VeriDeck balance gate call and reproduce its verdict. A bundle guarantees replayability and a content digest; it is NOT a signed provenance container and does not claim tamper resistance.",
+  "type": "object",
+  "required": [
+    "schema",
+    "bundle_id",
+    "created_at",
+    "producer",
+    "environment",
+    "subject",
+    "determinism",
+    "commands",
+    "witness",
+    "verdict",
+    "source_report",
+    "replay_contract"
+  ],
+  "properties": {
+    "schema": { "const": "verideck.replay.v1" },
+    "bundle_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Content-addressable sha256 hex digest of the canonical JSON of every bundle field except `bundle_id`."
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "UTC ISO-8601 timestamp when the bundle was produced."
+    },
+    "producer": {
+      "type": "object",
+      "required": ["name", "version", "generator"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "generator": { "type": "string", "minLength": 1, "description": "Entry point / code path that produced the bundle (e.g. external_sim_bridge._cli_main)." }
+      },
+      "additionalProperties": true
+    },
+    "environment": {
+      "type": "object",
+      "required": ["platform", "os", "arch", "python_version", "engine"],
+      "properties": {
+        "platform": { "type": "string", "description": "sys.platform value (e.g. win32, linux, darwin)." },
+        "os": { "type": "string", "description": "platform.platform() release string." },
+        "arch": { "type": "string", "description": "platform.machine() architecture (e.g. AMD64, arm64, x86_64)." },
+        "machine": { "type": "string", "description": "Optional platform.node() host name." },
+        "python_version": { "type": "string" },
+        "compiler": { "type": "string", "description": "Optional C++ compiler identifier (for cpp_patch_verify bundles)." },
+        "compiler_version": { "type": "string" },
+        "engine": { "type": "string", "description": "Game/verifier engine identifier recorded in the source report." },
+        "engine_version": { "type": "string", "description": "Optional external engine/simulator version (e.g. gated engine --engine-version)." }
+      },
+      "additionalProperties": true
+    },
+    "subject": {
+      "type": "object",
+      "required": ["kind", "rules_file", "rules_fingerprint", "modified_cards"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["external_patch_gate", "cpp_patch_verify"] },
+        "rules_file": { "type": "string", "description": "Ruleset file path or adapter/engine identifier; may be empty only for synthetic reports that carry no identifier (the validator requires a string)." },
+        "rules_fingerprint": { "type": "string", "description": "sha256 hex of the rules file bytes when a readable path was available; empty string otherwise." },
+        "patch_file": { "type": ["string", "null"], "description": "Patch JSON file path when the subject was a file-backed patch; null otherwise." },
+        "patch_label": { "type": ["string", "null"], "description": "Human patch label recorded in the source report." },
+        "patch_sha256": { "type": ["string", "null"], "description": "sha256 hex of the patch file bytes when available; null otherwise." },
+        "modified_cards": { "type": "array", "items": { "type": "object" }, "description": "Modified-card entries copied verbatim from the source report." }
+      },
+      "additionalProperties": true
+    },
+    "determinism": {
+      "type": "object",
+      "required": ["seed", "seed_str", "search_budget", "thresholds", "budget_tier"],
+      "properties": {
+        "seed": { "type": "integer" },
+        "seed_str": { "type": "string", "pattern": "^-?[0-9]+$" },
+        "search_budget": {
+          "type": "object",
+          "description": "Resolved search-budget snapshot. For external gates: pop_size/generations/psro_rounds/holdout_pairs/red_pop_size/red_generations (+ budget_tier). For C++ verify-patch: games/skill_games/ismcts_iters/ablation_pairs/psro_rounds/red_team_enabled/threads/seed. Adaptive/named tiers are recorded as-is; replay must use the same tier and parameters."
+        },
+        "thresholds": {
+          "type": "object",
+          "description": "GateThresholds full-field snapshot used by the source gate: max_first_player_dev, abs_max_first_player_dev, max_exploitability, max_exploit_increase, max_cross_version_exploit, cross_version_ci_threshold, cross_version_topup_ci_floor, cross_version_topup_target_pairs, enable_cross_version_topup, max_otk_rate, min_entropy_drop."
+        },
+        "budget_tier": { "type": "string", "description": "Named tier (tiny/fast_ci/standard/thorough/research), 'custom', 'adaptive', or the source report's own tier label." }
+      },
+      "additionalProperties": true
+    },
+    "commands": {
+      "type": "object",
+      "required": ["base", "patched", "replay"],
+      "properties": {
+        "base": { "type": "array", "items": { "type": "string" }, "description": "Baseline engine argv list recorded at gate time." },
+        "patched": { "type": "array", "items": { "type": "string" }, "description": "Patched engine argv list recorded at gate time." },
+        "replay": { "type": "array", "items": { "type": "string" }, "description": "Hint argv list for rebuilding the gate call (the replay command itself)."}
+      },
+      "additionalProperties": true
+    },
+    "witness": {
+      "type": ["object", "null"],
+      "description": "Normalized deterministic witness copied from the source report's failure_witness / cross_version.witness: seed_str, causal_flip, replay_log, and any available build/winner/turns fields. Null when the gate produced no witness.",
+      "properties": {
+        "seed_str": { "type": "string" },
+        "causal_flip": { "type": "boolean" },
+        "replay_log": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    },
+    "verdict": {
+      "type": "object",
+      "required": ["gate_passed", "gate_reasons", "exit_code", "base_loss", "patched_loss", "loss_delta", "cross_version"],
+      "properties": {
+        "gate_passed": { "type": "boolean" },
+        "gate_reasons": { "type": "array", "items": { "type": "string" } },
+        "exit_code": { "type": "integer", "enum": [0, 2], "description": "Process exit code the gate produced: 0 PASS, 2 FAIL." },
+        "base_loss": { "type": "number" },
+        "patched_loss": { "type": "number" },
+        "loss_delta": { "type": "number" },
+        "cross_version": { "type": "object", "description": "Cross-version block copied verbatim from the source report." }
+      },
+      "additionalProperties": true
+    },
+    "source_report": {
+      "type": "object",
+      "required": ["mode", "sha256"],
+      "properties": {
+        "mode": { "type": "string", "description": "Source report mode (patch_verify / external gate mode)." },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "sha256 of canonical JSON of the source report with any `replay` metadata block removed." },
+        "path": { "type": "string", "description": "Optional on-disk path of the source report when it was written." }
+      },
+      "additionalProperties": true
+    },
+    "replay_contract": {
+      "type": "object",
+      "required": ["compare_fields", "tolerance", "expect_exit_code", "notes"],
+      "properties": {
+        "compare_fields": { "type": "array", "items": { "type": "string" }, "description": "Dotted paths compared on replay (e.g. gate_passed, base_loss, cross_version.ci_low, cross_version.top_up_final_pairs)." },
+        "tolerance": { "type": "number", "minimum": 0, "description": "Float absolute tolerance (default 1e-9). Booleans/strings/lists/dicts are compared exactly." },
+        "expect_exit_code": { "type": "integer", "enum": [0, 2] },
+        "notes": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

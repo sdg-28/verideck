@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.1.0 Real Open-Source Engine Case Study: Essence-Wars 0.12.0 (third-party Rust card-battle engine).
+VeriDeck v5.2.0 Real Open-Source Engine Case Study: Essence-Wars 0.12.0 (third-party Rust card-battle engine).
 
 Unlike the earlier `examples/locm_stdio_server.py` / `examples/mock_stdio_combat_server.py` servers —
 which are VeriDeck-authored re-implementations *inspired by* real genres — this case study drives a
@@ -295,7 +295,7 @@ def render_report(
     ver = ew_adapter.PINNED_ENGINE_VERSION
     md: List[str] = []
     md += [
-        "# VeriDeck v5.1.0 Real Open-Source Engine Case Study: Essence-Wars",
+        "# VeriDeck v5.2.0 Real Open-Source Engine Case Study: Essence-Wars",
         "",
         "First non-self-built third-party engine integration case for VeriDeck's `verideck.sim.v1` protocol",
         "and `verideck.telemetry.v1` meta audit (Direction C of `docs/NEXT_STEPS.md` §5).",
@@ -560,7 +560,7 @@ def render_report(
 
 def run_self_test() -> int:
     t0 = time.perf_counter()
-    print("=== VeriDeck v5.1.0 Essence-Wars Real-Engine Case Study Self-Test ===")
+    print("=== VeriDeck v5.2.0 Essence-Wars Real-Engine Case Study Self-Test ===")
     try:
         ew = ew_adapter._load_engine()
     except RuntimeError as exc:
@@ -602,7 +602,7 @@ def run_self_test() -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v5.1.0 Essence-Wars Real Open-Source Engine Case Study")
+    ap = argparse.ArgumentParser(description="VeriDeck v5.2.0 Essence-Wars Real Open-Source Engine Case Study")
     ap.add_argument("--seed", type=int, default=CASE_STUDY_SEED)
     ap.add_argument("--workers", type=int, default=2, help="SubprocessSimPool worker count per pool (>=1)")
     ap.add_argument("--telemetry-seeds", type=int, default=8, help="Seed count for the telemetry round-robin per configuration")
