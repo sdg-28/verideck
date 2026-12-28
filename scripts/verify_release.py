@@ -239,9 +239,14 @@ class Runner:
 def _val_ctest(rc: int, text: str) -> Tuple[bool, str]:
     if rc != 0:
         return False, f"ctest exited {rc}"
-    m = re.search(r"100% tests passed,\s*0 tests failed out of\s+(\d+)", text)
+    # CTest 3.x prints "100% tests passed, 0 tests failed out of 7";
+    # CTest 4.x (CMake 4 on GitHub runners) omits the zero-failure clause:
+    # "100% tests passed out of 7". Accept both, but never a non-zero failure summary.
+    m = re.search(r"100%\s+tests\s+passed(?:\s*,\s*0\s+tests\s+failed)?\s+out\s+of\s+(\d+)", text)
     if not m:
-        return False, "ctest summary line '100% tests passed, 0 tests failed out of N' not found"
+        return False, "ctest summary line '100% tests passed[, 0 tests failed] out of N' not found"
+    if "The following tests FAILED" in text:
+        return False, "ctest reported failed tests"
     if int(m.group(1)) != 7:
         return False, f"expected 7 CTest suites, got {m.group(1)}"
     return True, ""
@@ -577,8 +582,31 @@ def plan_step_names(args: argparse.Namespace) -> List[str]:
     return names
 
 
+def _validator_self_test() -> int:
+    """Guard the text validators against CTest/CMake output format drift (3.x vs 4.x)."""
+    cases = [
+        (_val_ctest, 0, "100% tests passed, 0 tests failed out of 7\n", True, "ctest 3.x summary"),
+        (_val_ctest, 0, "100% tests passed out of 7\nTotal Test time (real) = 36.4 sec", True, "ctest 4.x summary"),
+        (_val_ctest, 0, "86% tests passed, 1 tests failed out of 7\n", False, "ctest failure summary rejected"),
+        (_val_ctest, 0, "100% tests passed, 0 tests failed out of 7\nThe following tests FAILED:\n", False, "ctest FAILED block rejected"),
+        (_val_ctest, 0, "100% tests passed out of 6\n", False, "wrong suite count rejected"),
+        (_val_ctest, 1, "100% tests passed, 0 tests failed out of 7\n", False, "non-zero rc rejected"),
+        (_val_cpp_all, 0, "All 54 VeriDeck unit test suites passed\n", True, "cpp unit summary"),
+        (_val_cpp_all, 0, "All 53 VeriDeck unit test suites passed\n", False, "cpp unit summary strict"),
+    ]
+    ok = True
+    for fn, rc, text, want, label in cases:
+        got, _ = fn(rc, text)
+        if bool(got) != want:
+            print(f"[FAIL] validator self-test: {label} (got {got}, want {want})")
+            ok = False
+    print(f"[{'PASS' if ok else 'FAIL'}] verify_release validator self-test: {len(cases)} cases")
+    return 0 if ok else 1
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="VeriDeck cross-platform one-command release verification")
+    ap.add_argument("--self-test", action="store_true", help="Run validator self-test (CTest 3.x/4.x summary formats) and exit")
     ap.add_argument("--quick", action="store_true", help="Skip the slow canonical benchmarks")
     ap.add_argument("--skip-canonical", action="store_true", help="In full mode, write slow benchmarks into LogDir instead of canonical reports")
     ap.add_argument("--skip-essence-wars", action="store_true", help="Skip Essence-Wars engine steps (engine not installed)")
@@ -591,6 +619,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--parallel", type=int, default=4, help="Parallelism for cmake build and ctest (default: 4)")
     ap.add_argument("--list", action="store_true", help="Print the planned step names and exit")
     args = ap.parse_args(argv)
+
+    if args.self_test:
+        return _validator_self_test()
 
     if args.list:
         print(json.dumps({"quick": bool(args.quick), "skip_essence_wars": bool(args.skip_essence_wars),
