@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.0.0 Automated GitHub PR Balance Audit Comment & Step Summary Generator.
+VeriDeck v5.1.0 Automated GitHub PR Balance Audit Comment & Step Summary Generator.
 
 Converts any VeriDeck `patch_verify` JSON report (from C++20 `verideck_cli --verify-patch`
 or cross-language `python/external_sim_bridge.py`) + optional Pareto frontier JSON into a
@@ -30,7 +30,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-PR_COMMENT_VERSION = "5.0.0"
+PR_COMMENT_VERSION = "5.1.0"
 
 
 def _md_escape(text: Any) -> str:
@@ -198,10 +198,14 @@ def render_pr_markdown(
         cv_z = float(cv.get("diff_z", 0.0))
         cv_ci = float(cv.get("ci_low", 0.0)) * 100.0
         cv_games = int(cv.get("games", 0))
+        cv_topup = (
+            f" · **Power-aware top-up**: `{int(cv.get('top_up_initial_pairs', 0))} → {int(cv.get('top_up_final_pairs', 0))}` hold-out pairs (initial 24/32-pair CI low `{float(cv.get('initial_ci_low', 0.0))*100.0:.1f}%`)"
+            if cv.get("top_up_triggered") else ""
+        )
         lines += [
             "### Cross-Version Meta Break (Non-Mirror CRN Counterfactual)",
             "",
-            f"- **Patched Champion vs. Baseline Nash Meta**: `{cv_wr:.1f}% WR` vs. `{cv_base:.1f}%` base counterfactual (**`{cv_delta:+.1f}%` causal, `z = {cv_z:.2f}`**, 95% CI low `{cv_ci:.1f}%`, `{cv_games}` games)",
+            f"- **Patched Champion vs. Baseline Nash Meta**: `{cv_wr:.1f}% WR` vs. `{cv_base:.1f}%` base counterfactual (**`{cv_delta:+.1f}%` causal, `z = {cv_z:.2f}`**, 95% CI low `{cv_ci:.1f}%`, `{cv_games}` games){cv_topup}",
             f"- **Dominant Patched Build**: {_format_build_summary(cv.get('deck') or [])}",
             "",
         ]

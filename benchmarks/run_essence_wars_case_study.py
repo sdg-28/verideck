@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.0.0 Real Open-Source Engine Case Study: Essence-Wars 0.12.0 (third-party Rust card-battle engine).
+VeriDeck v5.1.0 Real Open-Source Engine Case Study: Essence-Wars 0.12.0 (third-party Rust card-battle engine).
 
 Unlike the earlier `examples/locm_stdio_server.py` / `examples/mock_stdio_combat_server.py` servers —
 which are VeriDeck-authored re-implementations *inspired by* real genres — this case study drives a
@@ -201,6 +201,17 @@ def run_gate_scenario(
         "cv_exploit": float(cv.get("exploit", 0.0)),
         "cv_games": int(cv.get("games", 0)),
         "cv_deck": list(cv.get("deck") or []),
+        "cv_topup_triggered": bool(cv.get("top_up_triggered", False)),
+        "cv_topup_initial_pairs": int(cv.get("top_up_initial_pairs", 0)),
+        "cv_topup_added_pairs": int(cv.get("top_up_added_pairs", 0)),
+        "cv_topup_final_pairs": int(cv.get("top_up_final_pairs", 0)),
+        "cv_initial_br_wr": float(cv.get("initial_br_wr", cv.get("br_wr", 0.5))),
+        "cv_initial_base_wr": float(cv.get("initial_base_wr", cv.get("base_wr", 0.5))),
+        "cv_initial_causal_delta": float(cv.get("initial_causal_delta", cv.get("causal_delta", 0.0))),
+        "cv_initial_diff_z": float(cv.get("initial_diff_z", cv.get("diff_z", 0.0))),
+        "cv_initial_ci_low": float(cv.get("initial_ci_low", cv.get("ci_low", 0.0))),
+        "cv_initial_exploit": float(cv.get("initial_exploit", cv.get("exploit", 0.0))),
+        "cv_initial_games": int(cv.get("initial_games", cv.get("games", 0))),
         "base_fp_wr": float(rep["baseline"]["first_player_wr"]),
         "pat_fp_wr": float(rep["patched"]["first_player_wr"]),
         "base_entropy": float(rep["baseline"]["norm_entropy"]),
@@ -284,7 +295,7 @@ def render_report(
     ver = ew_adapter.PINNED_ENGINE_VERSION
     md: List[str] = []
     md += [
-        "# VeriDeck v5.0.0 Real Open-Source Engine Case Study: Essence-Wars",
+        "# VeriDeck v5.1.0 Real Open-Source Engine Case Study: Essence-Wars",
         "",
         "First non-self-built third-party engine integration case for VeriDeck's `verideck.sim.v1` protocol",
         "and `verideck.telemetry.v1` meta audit (Direction C of `docs/NEXT_STEPS.md` §5).",
@@ -385,7 +396,9 @@ def render_report(
         md.append(
             f"| `{g['key']}` | {g['desc']} | **{'PASS' if g['gate_passed'] else 'FAIL'}** | "
             f"{g['cv_br_wr']*100:.1f}% vs {g['cv_base_wr']*100:.1f}% "
-            f"({g['cv_causal_delta']*100:+.1f}%, z={g['cv_diff_z']:.2f}, CI low {g['cv_ci_low']*100:.1f}%, +{g['cv_exploit']*100:.1f}%) | "
+            f"({g['cv_causal_delta']*100:+.1f}%, z={g['cv_diff_z']:.2f}, CI low {g['cv_ci_low']*100:.1f}%, +{g['cv_exploit']*100:.1f}%"
+            + (f", top-up {g['cv_topup_initial_pairs']}→{g['cv_topup_final_pairs']}p" if g["cv_topup_triggered"] else "")
+            + ") | "
             f"{g['base_entropy']:.3f}→{g['pat_entropy']:.3f} | {g['base_exploit']*100:.1f}%→{g['pat_exploit']*100:.1f}% | "
             f"{g['base_red_status']}→{g['pat_red_status']} | {witness} | {g['elapsed_s']:.1f}s |"
         )
@@ -402,6 +415,16 @@ def render_report(
             md.append(f"- witness replay (first lines): `{g['replay_head'][0] if g['replay_head'] else ''}` … last: `{g['replay_tail'][-1]}` (logged lines={g['witness_replay_lines']})")
         md.append("")
     g_ctrl, g_mode, g_pol = gates[0], gates[1], gates[2]
+    mode_init_txt = (
+        f"{g_mode['cv_initial_br_wr']*100:.1f}% WR vs {g_mode['cv_initial_base_wr']*100:.1f}% base "
+        f"({g_mode['cv_initial_causal_delta']*100:+.1f} pp, z={g_mode['cv_initial_diff_z']:.2f}, "
+        f"CI low {g_mode['cv_initial_ci_low']*100:.1f}%, exploit +{g_mode['cv_initial_exploit']*100:.1f}%)"
+    )
+    mode_final_txt = (
+        f"{g_mode['cv_br_wr']*100:.1f}% WR vs {g_mode['cv_base_wr']*100:.1f}% base "
+        f"({g_mode['cv_causal_delta']*100:+.1f} pp, z={g_mode['cv_diff_z']:.2f}, "
+        f"CI low {g_mode['cv_ci_low']*100:.1f}%, exploit +{g_mode['cv_exploit']*100:.1f}%)"
+    )
     md += [
         "### 3.2 Observed-verdict interpretation (what the real engine actually produced)",
         "",
@@ -411,31 +434,78 @@ def render_report(
         f"   baseline and patched snapshots are identical (`snapshot_equal={g_ctrl['snapshot_equal']}`), so the gate is deterministic;",
         "   any failure here comes from absolute meta-health criteria applied to the real shipped engine. Observed reasons: "
         + ("; ".join(g_ctrl["gate_reasons"]) if g_ctrl["gate_reasons"] else "(none)") + ".",
-        "   In the v5.0 run the real `essence_duel` GreedyBot meta contains a dominant deck that Red-Team PSRO cannot counter within",
-        "   the 12-deck build space, so the gate refuses the meta even with zero diff — i.e. the gate is not a rubber stamp for",
-        "   third-party engines. (If a future engine release produces a balanced meta, this control would flip to PASS.)",
+        "   The real `essence_duel` GreedyBot meta contains a dominant deck that Red-Team PSRO cannot counter within the",
+        "   12-deck build space, so the gate refuses an unhealthy shipped meta even with zero diff — i.e. the gate is not a",
+        "   rubber stamp for third-party engines. This is an **absolute meta-health gate**, not a baseline-relative regression:",
+        f"   identical rules still FAIL because the patched state itself is unhealthy. Top-up triggered: `{g_ctrl['cv_topup_triggered']}`",
+        "   (causal diff is 0, so the top-up predicate can never fire on identical rules).",
         f"2. **`mode_switch_duel_attrition` → {'PASS' if g_mode['gate_passed'] else 'FAIL'}** — measured causal counterfactual for the",
-        f"   patched best-response deck: {g_mode['cv_br_wr']*100:.1f}% WR vs {g_mode['cv_base_wr']*100:.1f}% base "
-        f"({g_mode['cv_causal_delta']*100:+.1f} pp, z={g_mode['cv_diff_z']:.2f}, CI low {g_mode['cv_ci_low']*100:.1f}%); "
-        f"patched red-team status `{g_mode['pat_red_status']}` with empirical exploitability {g_mode['pat_exploit']*100:.1f}%.",
-        "   The gate's cross-version fail condition (`run_external_patch_gate`) fires only when ALL of the following hold:",
-        "   `ci_low > 0.54`, `exploit > 0.12`, `causal_delta > 0.08`, `diff_z >= 2.0`. Because the 24-pair hold-out CI lower bound",
-        "   here is " + f"{g_mode['cv_ci_low']*100:.1f}%" + " (<= 54%), the cross-version clause does not fire —",
-        "   and meanwhile the §2 round-robin telemetry shows the patched `attrition` mode is *not* more balanced",
-        f"   (field WR spread {telemetry[('attrition', 'greedy')]['wr_spread']*100:.1f} pp vs "
-        f"{telemetry[('essence_duel', 'greedy')]['wr_spread']*100:.1f} pp in `essence_duel`).",
-        "   If the verdict above is PASS, this is a **real-engine false-negative finding** for the v4.x gate: with a 12-build",
-        "   deck space and a 24-pair cross-version hold-out, a genuine rule-mode switch can slip through. Recorded as a v6.0",
-        "   candidate in `docs/NEXT_STEPS.md` (the gate itself is NOT altered inside this release-integration task).",
+        f"   patched best-response deck: {mode_final_txt}; patched red-team status `{g_mode['pat_red_status']}` with empirical "
+        f"exploitability {g_mode['pat_exploit']*100:.1f}%.",
+        "   The gate's cross-version fail condition fires only when ALL of the following hold: `ci_low > 0.54`, `exploit > 0.12`,",
+        "   `causal_delta > 0.08`, `diff_z >= 2.0` (unchanged in v5.1.0; `cross_version_ci_threshold` is configurable).",
+    ]
+    if g_mode["cv_topup_triggered"]:
+        md += [
+            f"   - **Initial {g_mode['cv_topup_initial_pairs']}-pair Hold-out**: {mode_init_txt}. With all causal/exploitability",
+            "     conditions met but `ci_low` inside the ambiguous band [0.42, 0.54], v5.1.0 Direction E appended an independently",
+            f"     seeded batch of {g_mode['cv_topup_added_pairs']} pairs to a total of {g_mode['cv_topup_final_pairs']} pairs ({g_mode['cv_games']} games) for this single champion.",
+            f"   - **Pooled {g_mode['cv_topup_final_pairs']}-pair verdict**: {mode_final_txt}.",
+        ]
+        if g_mode["gate_passed"]:
+            md += [
+                "   - **What the top-up changed (honest revision of the v5.0 reading)**: the 24-pair sample looked like an",
+                "     under-powered missed Meta Break (62.5% WR / exploit +12.5% just above 12%), but with the pooled Hold-out the",
+                f"     point estimate settles at {g_mode['cv_br_wr']*100:.1f}% WR (exploit +{g_mode['cv_exploit']*100:.1f}% <= 12%) and CI low {g_mode['cv_ci_low']*100:.1f}% (<= 54%).",
+                f"     The rule-mode switch has a real, large causal effect vs the baseline meta (base WR {g_mode['cv_base_wr']*100:.1f}%, delta {g_mode['cv_causal_delta']*100:+.1f} pp, z={g_mode['cv_diff_z']:.2f}),",
+                "     *but* once measured decisively it does not reach the pre-registered effect-size boundary (patched WR > 62%).",
+                "     Under v5.1.0 the case is therefore **resolved as a precise PASS on the pooled Hold-out**, not as an under-powered",
+                "     escape. A genuinely stronger, high-variance break (pooled WR clearly above 62%) is caught by the same top-up; see",
+                "     `python/test_cross_version_topup.py` P2 and C++ `test_v51_cross_version_power_aware_topup`. Meanwhile the §2",
+                "     round-robin telemetry shows the patched `attrition` mode is not more balanced (field WR spread",
+                f"     {telemetry[('attrition', 'greedy')]['wr_spread']*100:.1f} pp vs {telemetry[('essence_duel', 'greedy')]['wr_spread']*100:.1f} pp in `essence_duel`).",
+            ]
+        else:
+            md += [
+                "   - **Top-up outcome**: the pooled statistics cross the confirmation threshold, so the gate FAILs on the",
+                "     deterministic pooled measurement instead of letting a small-sample CI escape.",
+            ]
+    else:
+        md += [
+            "   - Top-up not triggered for this scenario; the verdict follows the initial Hold-out directly.",
+        ]
+    md += [
         f"3. **`policy_swap_greedy_random` → {'PASS' if g_pol['gate_passed'] else 'FAIL'}** — measured causal counterfactual:",
         f"   {g_pol['cv_br_wr']*100:.1f}% WR vs {g_pol['cv_base_wr']*100:.1f}% base ({g_pol['cv_causal_delta']*100:+.1f} pp, "
         f"z={g_pol['cv_diff_z']:.2f}, CI low {g_pol['cv_ci_low']*100:.1f}%). Cross-version twin witness: "
         f"   `{_fmt_build_list(g_pol['tw_deck'])}` vs baseline meta `{_fmt_build_list(g_pol['tw_meta'])}` seed={g_pol['tw_seed']} "
         f"(base {g_pol['tw_base']} → patched {g_pol['tw_patched']}, causal_flip={g_pol['tw_causal_flip']}).",
-        "   This is a real policy-induced meta break caught by the same protocol that failed-open on the rule-mode switch,",
-        "   complete with a replay-bearing witness. Verdicts are opposite on the two real knobs; both are reported honestly.",
+        f"   Top-up triggered: `{g_pol['cv_topup_triggered']}` (initial CI low {g_pol['cv_initial_ci_low']*100:.1f}% already > 54%, so the gate decides directly).",
+        "   This is a real policy-induced meta break caught by the same protocol that, on the rule-mode switch, resolved to a",
+        "   precise PASS once the Hold-out was powered up. Verdicts differ across the two real knobs; both are reported honestly.",
         "",
-        "## 4. Honest Boundaries (real-engine integration, v5.0)",
+        "### 3.3 Direction E top-up audit (v5.1.0)",
+        "",
+        "| Scenario | Top-up triggered | Pairs (initial → final) | Initial WR / CI low / exploit | Pooled WR / CI low / exploit | Games | Verdict |",
+        "| :--- | :---: | :--- | :--- | :--- | ---: | :---: |",
+    ]
+    for g in gates:
+        md.append(
+            f"| `{g['key']}` | {'YES' if g['cv_topup_triggered'] else 'no'} | "
+            f"{g['cv_topup_initial_pairs']} → {g['cv_topup_final_pairs']} | "
+            f"{g['cv_initial_br_wr']*100:.1f}% / {g['cv_initial_ci_low']*100:.1f}% / +{g['cv_initial_exploit']*100:.1f}% | "
+            f"{g['cv_br_wr']*100:.1f}% / {g['cv_ci_low']*100:.1f}% / +{g['cv_exploit']*100:.1f}% | "
+            f"{g['cv_games']} | **{'PASS' if g['gate_passed'] else 'FAIL'}** |"
+        )
+    md += [
+        "",
+        "The top-up is a **one-shot, single-champion, independently seeded extension** with a pre-registered ambiguous band",
+        "(`ci_low` in [0.42, 0.54]) and target (96 pairs); it never relaxes the 0.54 confirmation threshold, never adds a second",
+        "extension, and is **not** a formal group-sequential / alpha-spending procedure (naive CI coverage after optional",
+        "stopping can be biased). FPR non-inflation is therefore verified empirically on the regression / ablation / control",
+        "benchmarks (see `docs/NEXT_STEPS.md` and `docs/EXTERNAL_PROTOCOL.md`).",
+        "",
+        "## 4. Honest Boundaries (real-engine integration, v5.1)",
         "",
         "- **No balance-patch API in the engine's public Python surface**: essence-wars 0.12.0 exposes deck choices,",
         "  `game_mode` and built-in bots, but no deck/card editing or patch hook (`PyGame(deck1, deck2, game_mode)`,",
@@ -445,6 +515,11 @@ def render_report(
         "- **Build space is small and degenerate for search**: 12 builds of size 1. `SubprocessSimPool`/MAP-Elites/PSRO are",
         "  exercised end-to-end, but QD/PSRO search has little room (sampling with replacement over 12 decks); treat gate",
         "  metrics here as integration evidence, not as a statistically calibrated balance-patch benchmark.",
+        "- **Top-up is a power remedy, not a formal sequential correction**: Direction E extends the cross-version Hold-out",
+        "  (24/32 → 96 pairs) only when the initial CI low lands in [0.42, 0.54] with all causal/exploitability conditions met.",
+        "  It does not apply group-sequential / alpha-spending boundaries, so nominal post-stopping CI coverage can be biased;",
+        "  the top-up pool is deterministic for a fixed seed and FPR impact is verified on the regression/ablation benchmarks.",
+        "  C++ uses a fixed initial 24 pairs while Python uses 24 pairs (32 when `pop_size>=28`); both extend to the same target.",
         "- **Catalog `axes` are adapter-side calibration descriptors** (static table embedded in the adapter, computed over",
         "  12 fixed seeds × 11 opponents × 2 seats = 264 games/deck, mirror games excluded). They are reproduced by",
         "  `--calibrate` and checked for exact equality; they are NOT engine-provided metadata.",
@@ -485,7 +560,7 @@ def render_report(
 
 def run_self_test() -> int:
     t0 = time.perf_counter()
-    print("=== VeriDeck v5.0.0 Essence-Wars Real-Engine Case Study Self-Test ===")
+    print("=== VeriDeck v5.1.0 Essence-Wars Real-Engine Case Study Self-Test ===")
     try:
         ew = ew_adapter._load_engine()
     except RuntimeError as exc:
@@ -527,7 +602,7 @@ def run_self_test() -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v5.0.0 Essence-Wars Real Open-Source Engine Case Study")
+    ap = argparse.ArgumentParser(description="VeriDeck v5.1.0 Essence-Wars Real Open-Source Engine Case Study")
     ap.add_argument("--seed", type=int, default=CASE_STUDY_SEED)
     ap.add_argument("--workers", type=int, default=2, help="SubprocessSimPool worker count per pool (>=1)")
     ap.add_argument("--telemetry-seeds", type=int, default=8, help="Seed count for the telemetry round-robin per configuration")

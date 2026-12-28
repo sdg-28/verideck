@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.0.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
+VeriDeck v5.1.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,7 +36,7 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "5.0.0"
+BRIDGE_VERSION = "5.1.0"
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 
 
@@ -167,6 +167,12 @@ def make_budget_config(tier: str, seed: int = 32001) -> BridgeConfig:
     return BridgeConfig(**BUDGET_TIERS[key], budget_tier=key, seed=int(seed))
 
 
+# v5.1.0 hard cap for Direction E top-up target pairs (defense-in-depth against runaway/runtime DoS
+# from misconfigured thresholds or post-construction attribute mutation; enforced here, in CLI, in
+# project_config validation and in C++ parse_patch_json / run_patch_verification).
+MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS = 1024
+
+
 @dataclass
 class GateThresholds:
     max_first_player_dev: float = 0.08
@@ -174,8 +180,42 @@ class GateThresholds:
     max_exploitability: float = 0.08
     max_exploit_increase: float = 0.03
     max_cross_version_exploit: float = 0.12
+    # v5.1.0 (Direction E): Cross-Version Hold-out 门禁的确认阈值 + 序贯功效感知增补（Sequential Power-Aware Top-up）
+    # 初始 Hold-out（24/32 对）的 95% CI 下界必须 > cross_version_ci_threshold 才判 Meta Break；
+    # 当因果/可利用度条件已全部满足、但 ci_low 落入 [cross_version_topup_ci_floor, cross_version_ci_threshold]
+    # 的"模糊带"时，仅对这一个候选按独立派生种子追加 Hold-out 对至 cross_version_topup_target_pairs，
+    # 再用合并池重算统计与门禁（不降低阈值本身，避免抬高 FPR）。
+    cross_version_ci_threshold: float = 0.54
+    cross_version_topup_ci_floor: float = 0.42
+    cross_version_topup_target_pairs: int = 96
+    enable_cross_version_topup: bool = True
     max_otk_rate: float = 0.30
     min_entropy_drop: float = 0.35
+
+    def __post_init__(self) -> None:
+        thr = float(self.cross_version_ci_threshold)
+        floor = float(self.cross_version_topup_ci_floor)
+        raw_target = self.cross_version_topup_target_pairs
+        if not math.isfinite(thr) or not (0.0 < thr <= 1.0):
+            raise ValueError(f"cross_version_ci_threshold must be a finite number in (0, 1]; got {self.cross_version_ci_threshold!r}")
+        if not math.isfinite(floor) or not (0.0 <= floor <= thr):
+            raise ValueError(
+                f"cross_version_topup_ci_floor must be a finite number in [0, cross_version_ci_threshold={thr}]; got {self.cross_version_topup_ci_floor!r}"
+            )
+        if isinstance(raw_target, bool) or not isinstance(raw_target, (int, float)):
+            raise ValueError(
+                f"cross_version_topup_target_pairs must be an integer in [1, {MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS}]; got {raw_target!r}"
+            )
+        if isinstance(raw_target, float) and (not math.isfinite(raw_target) or raw_target != int(raw_target)):
+            raise ValueError(
+                f"cross_version_topup_target_pairs must be an integer in [1, {MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS}]; got {raw_target!r}"
+            )
+        target = int(raw_target)
+        if target < 1 or target > MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS:
+            raise ValueError(
+                f"cross_version_topup_target_pairs must be an integer in [1, {MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS}]; got {raw_target!r}"
+            )
+        self.cross_version_topup_target_pairs = target
 
 
 @dataclass(frozen=True)
@@ -195,6 +235,56 @@ def wilson_ci_95(wins: float, total: int, z: float = 1.96) -> Tuple[float, float
     center = (p + (z * z) / (2.0 * total)) / denom
     half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * total)) / total)) / denom
     return (max(0.0, center - half), min(1.0, center + half))
+
+
+def summarize_paired_crn(pair_pat: Sequence[float], pair_diff: Sequence[float]) -> Tuple[float, float, float, float]:
+    """Summarize paired CRN Hold-out pairs: (mean_pat, ci_low, mean_diff, diff_z).
+
+    Paired SE uses ddof=1 (sd/sqrt(n)); ci_low = mean_pat - 1.96 * se_pat clamped to [0, 1].
+    Shared by the initial Stage-2b Hold-out and the v5.1.0 Direction E pooled top-up batch.
+    """
+    n = len(pair_pat)
+    if n <= 0:
+        return 0.5, 0.0, 0.0, 0.0
+    mean_pat = float(np.mean(pair_pat))
+    mean_diff = float(np.mean(pair_diff))
+    se_pat = float(np.std(pair_pat, ddof=1) / math.sqrt(n)) if n > 1 else 0.0
+    se_diff = float(np.std(pair_diff, ddof=1) / math.sqrt(n)) if n > 1 else 0.0
+    ci_lo = max(0.0, min(1.0, mean_pat - 1.96 * se_pat))
+    diff_z = (mean_diff / se_diff) if se_diff > 1e-6 else (10.0 if mean_diff > 1e-6 else 0.0)
+    return mean_pat, ci_lo, mean_diff, diff_z
+
+
+def cross_version_topup_eligible(
+    exploit: float,
+    causal_delta: float,
+    diff_z: float,
+    ci_low: float,
+    initial_pairs: int,
+    thresholds: GateThresholds = GateThresholds(),
+) -> bool:
+    """Direction E predicate: should the single held-out champion receive a power-aware top-up batch?
+
+    Triggered ONLY when the causal/exploitability conditions of the Cross-Version gate already
+    hold (exploit > max_cross_version_exploit, causal_delta > 0.08, diff_z >= 2.0) but the
+    initial Hold-out CI lower bound falls in the ambiguous band [floor, threshold] (i.e. not yet
+    > threshold, and not hopelessly below the floor). Never relaxes the 0.54 confirmation
+    threshold itself and is evaluated at most once for the one Stage-2b champion.
+    """
+    # Re-clamp at use site: a caller may mutate the attribute after construction (e.g. CLI overrides).
+    target = min(
+        MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS,
+        max(int(initial_pairs), int(thresholds.cross_version_topup_target_pairs)),
+    )
+    return bool(
+        thresholds.enable_cross_version_topup
+        and int(initial_pairs) < target
+        and float(exploit) > float(thresholds.max_cross_version_exploit)
+        and float(causal_delta) > 0.08
+        and float(diff_z) >= 2.0
+        and not (float(ci_low) > float(thresholds.cross_version_ci_threshold))
+        and float(ci_low) >= float(thresholds.cross_version_topup_ci_floor)
+    )
 
 
 def solve_mwu_nash(payoff: np.ndarray, iters: int = 1000) -> Tuple[np.ndarray, float]:
@@ -849,6 +939,10 @@ def run_external_patch_gate(
     cv_info: Dict[str, Any] = {
         "br_wr": 0.5, "base_wr": 0.5, "causal_delta": 0.0, "diff_z": 0.0,
         "ci_low": 0.0, "exploit": 0.0, "games": 0, "deck": [], "witness": {},
+        "top_up_triggered": False, "top_up_initial_pairs": 0,
+        "top_up_added_pairs": 0, "top_up_final_pairs": 0,
+        "initial_br_wr": 0.5, "initial_base_wr": 0.5, "initial_causal_delta": 0.0,
+        "initial_diff_z": 0.0, "initial_ci_low": 0.0, "initial_exploit": 0.0, "initial_games": 0,
     }
     if ablation.enable_cross_version and base_meta_builds and pat_meta_builds:
         base_meta_keys = [baseline_adapter.build_key(b) for b in base_meta_builds]
@@ -868,38 +962,57 @@ def run_external_patch_gate(
             return list(base_meta_builds), [float(w) for w in base_meta_weights]
 
         def _eval_crn_counterfactual(
-            cand: Any, n_pairs: int, rng_local: random.Random, record_twin: bool = False
-        ) -> Tuple[float, float, float, float, float, Dict[str, Any]]:
+            cand: Any,
+            n_pairs: int,
+            rng_local: random.Random,
+            record_twin: bool = False,
+            prior_state: Optional[Dict[str, Any]] = None,
+        ) -> Tuple[float, float, float, float, float, Dict[str, Any], Dict[str, Any]]:
+            """Evaluate (or extend, when prior_state is given) paired CRN Hold-out for one candidate.
+
+            v5.1.0 (Direction E): returns the per-pair state as a 7th value so a second,
+            independently seeded batch can be pooled with the initial batch for the
+            Sequential Power-Aware Top-up. With prior_state, the new batch is appended to the
+            prior per-pair arrays and all statistics/witness selection are recomputed over the
+            pooled pairs (prior pairs keep their original order and seeds).
+            """
             opps, wts = _non_mirror_pool(cand)
             reqs: List[Tuple[Any, Any, int, bool]] = []
-            pair_meta: List[Tuple[int, int, Any]] = []
+            new_pair_meta: List[Tuple[int, int, Any]] = []
             for _ in range(n_pairs):
                 opp = rng_local.choices(opps, weights=wts, k=1)[0]
                 s0 = rng_local.getrandbits(63)
                 s1 = rng_local.getrandbits(63)
                 reqs.append((cand, opp, s0, False))
                 reqs.append((opp, cand, s1, False))
-                pair_meta.append((s0, s1, opp))
+                new_pair_meta.append((s0, s1, opp))
             pat_outs = patched_adapter.simulate_batch(reqs)
             base_outs = baseline_adapter.simulate_batch(reqs)
-            pair_pat: List[float] = []
-            pair_base: List[float] = []
-            pair_diff: List[float] = []
+            new_pair_pat: List[float] = []
+            new_pair_base: List[float] = []
+            new_pair_diff: List[float] = []
             for k in range(0, len(reqs), 2):
                 po0, po1 = pat_outs[k], pat_outs[k + 1]
                 bo0, bo1 = base_outs[k], base_outs[k + 1]
                 pw = 0.5 * (_score_for(po0.winner, 0) + _score_for(po1.winner, 1))
                 bw = 0.5 * (_score_for(bo0.winner, 0) + _score_for(bo1.winner, 1))
-                pair_pat.append(pw)
-                pair_base.append(bw)
-                pair_diff.append(pw - bw)
-            mean_pat = float(np.mean(pair_pat))
-            mean_base = float(np.mean(pair_base))
-            mean_diff = float(np.mean(pair_diff))
-            se_pat = float(np.std(pair_pat, ddof=1) / math.sqrt(n_pairs)) if n_pairs > 1 else 0.0
-            se_diff = float(np.std(pair_diff, ddof=1) / math.sqrt(n_pairs)) if n_pairs > 1 else 0.0
-            ci_lo = max(0.0, min(1.0, mean_pat - 1.96 * se_pat))
-            diff_z = (mean_diff / se_diff) if se_diff > 1e-6 else (10.0 if mean_diff > 1e-6 else 0.0)
+                new_pair_pat.append(pw)
+                new_pair_base.append(bw)
+                new_pair_diff.append(pw - bw)
+            if prior_state is not None:
+                pair_pat: List[float] = list(prior_state["pair_pat"]) + new_pair_pat
+                pair_base: List[float] = list(prior_state["pair_base"]) + new_pair_base
+                pair_diff: List[float] = list(prior_state["pair_diff"]) + new_pair_diff
+                pair_meta: List[Tuple[int, int, Any]] = list(prior_state["pair_meta"]) + new_pair_meta
+                pat_outs_all: List[Any] = list(prior_state["pat_outs"]) + list(pat_outs)
+                base_outs_all: List[Any] = list(prior_state["base_outs"]) + list(base_outs)
+            else:
+                pair_pat, pair_base, pair_diff = new_pair_pat, new_pair_base, new_pair_diff
+                pair_meta = new_pair_meta
+                pat_outs_all, base_outs_all = list(pat_outs), list(base_outs)
+            n_total = len(pair_pat)
+            mean_pat, ci_lo, mean_diff, diff_z = summarize_paired_crn(pair_pat, pair_diff)
+            mean_base = float(np.mean(pair_base)) if n_total > 0 else 0.5
 
             twin_witness: Dict[str, Any] = {}
             if record_twin and pair_meta:
@@ -911,8 +1024,8 @@ def run_external_patch_gate(
                     if found_flip:
                         break
                     for g_seed, br_first, po, bo in (
-                        (s0, True, pat_outs[2 * idx_p], base_outs[2 * idx_p]),
-                        (s1, False, pat_outs[2 * idx_p + 1], base_outs[2 * idx_p + 1]),
+                        (s0, True, pat_outs_all[2 * idx_p], base_outs_all[2 * idx_p]),
+                        (s1, False, pat_outs_all[2 * idx_p + 1], base_outs_all[2 * idx_p + 1]),
                     ):
                         br_seat = 0 if br_first else 1
                         if po.winner == br_seat and bo.winner != br_seat:
@@ -946,7 +1059,15 @@ def run_external_patch_gate(
                     "patched_turns": int(p_rep.turns),
                     "patched_replay_log": list(p_rep.replay_log),
                 }
-            return mean_pat, ci_lo, mean_base, mean_diff, diff_z, twin_witness
+            cv_state = {
+                "pair_pat": pair_pat,
+                "pair_base": pair_base,
+                "pair_diff": pair_diff,
+                "pair_meta": pair_meta,
+                "pat_outs": pat_outs_all,
+                "base_outs": base_outs_all,
+            }
+            return mean_pat, ci_lo, mean_base, mean_diff, diff_z, twin_witness, cv_state
 
         # Screen Meta builds + optional MAP-Elites diverse niche archive + Red-Team champion in Stage 2a
         # (Stage 2b evaluates ONLY the single selected champion on a fresh 24-pair Hold-out seed -> zero Max-of-K bias)
@@ -1070,11 +1191,43 @@ def run_external_patch_gate(
                 best_cand = cand
         ho_pairs = 32 if cfg.pop_size >= 28 else 24
         rng_cv_ho = random.Random(_derive_seed(cfg.seed, "cross_version_holdout"))
-        ho_wr, cv_ci_lo, ho_base_wr, ho_diff, ho_diff_z, twin_wit = _eval_crn_counterfactual(
+        ho_wr, cv_ci_lo, ho_base_wr, ho_diff, ho_diff_z, twin_wit, cv_state = _eval_crn_counterfactual(
             best_cand, ho_pairs, rng_cv_ho, record_twin=True
         )
         ho_games = ho_pairs * 2
         cv_exploit = max(0.0, ho_wr - 0.5)
+        cv_ci_threshold = float(thresholds.cross_version_ci_threshold)
+        cv_topup_target = min(
+            MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS,
+            max(ho_pairs, int(thresholds.cross_version_topup_target_pairs)),
+        )
+        initial_cv = {
+            "initial_br_wr": ho_wr,
+            "initial_base_wr": ho_base_wr,
+            "initial_causal_delta": ho_diff,
+            "initial_diff_z": ho_diff_z,
+            "initial_ci_low": cv_ci_lo,
+            "initial_exploit": cv_exploit,
+            "initial_games": ho_games,
+        }
+        # v5.1.0 (Direction E): Sequential Power-Aware Top-up.
+        # A 24-pair hold-out has paired SE ~7.5% on high-variance engines, so ci_low > 0.54
+        # is under-powered for borderline-to-moderate breaks. When the causal/exploitability
+        # conditions already hold but the CI lower bound lands in the ambiguous band
+        # [floor, threshold], extend ONLY this single champion with an independently derived
+        # seed batch up to target pairs and re-gate on the pooled data (thresholds unchanged).
+        top_up_triggered = False
+        top_up_added_pairs = 0
+        if cross_version_topup_eligible(cv_exploit, ho_diff, ho_diff_z, cv_ci_lo, ho_pairs, thresholds):
+            top_up_triggered = True
+            top_up_added_pairs = cv_topup_target - ho_pairs
+            rng_cv_topup = random.Random(_derive_seed(cfg.seed, "cross_version_topup"))
+            ho_wr, cv_ci_lo, ho_base_wr, ho_diff, ho_diff_z, twin_wit, cv_state = _eval_crn_counterfactual(
+                best_cand, top_up_added_pairs, rng_cv_topup, record_twin=True, prior_state=cv_state
+            )
+            ho_games = (ho_pairs + top_up_added_pairs) * 2
+            cv_exploit = max(0.0, ho_wr - 0.5)
+        cv_final_pairs = ho_pairs + top_up_added_pairs
         cv_info = {
             "br_wr": ho_wr,
             "base_wr": ho_base_wr,
@@ -1083,16 +1236,26 @@ def run_external_patch_gate(
             "ci_low": cv_ci_lo,
             "exploit": cv_exploit,
             "games": ho_games,
+            "top_up_triggered": top_up_triggered,
+            "top_up_initial_pairs": ho_pairs,
+            "top_up_added_pairs": top_up_added_pairs,
+            "top_up_final_pairs": cv_final_pairs,
+            **initial_cv,
             "scout_max_causal_delta": round(float(scout_max_diff), 4),
             "deck": patched_adapter.format_build(best_cand),
             "witness": twin_wit,
         }
-        if cv_ci_lo > 0.54 and cv_exploit > thresholds.max_cross_version_exploit and ho_diff > 0.08 and ho_diff_z >= 2.0:
+        if cv_ci_lo > cv_ci_threshold and cv_exploit > thresholds.max_cross_version_exploit and ho_diff > 0.08 and ho_diff_z >= 2.0:
             gate_passed = False
+            topup_note = (
+                f", hold-out pairs {ho_pairs}->{cv_final_pairs} (power-aware top-up; initial CI low "
+                f"{initial_cv['initial_ci_low']*100:.1f}%)"
+                if top_up_triggered else ""
+            )
             reasons.append(
                 f"Cross-Version Meta Break detected: patched build dominates baseline meta "
                 f"({ho_wr*100:.1f}% WR vs {ho_base_wr*100:.1f}% base, +{ho_diff*100:.1f}% causal, z={ho_diff_z:.2f}, "
-                f"95% CI low {cv_ci_lo*100:.1f}%, exploit +{cv_exploit*100:.1f}%)"
+                f"95% CI low {cv_ci_lo*100:.1f}%, exploit +{cv_exploit*100:.1f}%{topup_note})"
             )
 
     # Guarantee 100% deterministic replayability for every Gate FAIL (including seat-skew, OTK, loop, or entropy failures)
@@ -1345,7 +1508,7 @@ def save_gate_report(report: Dict[str, Any], out_path: str) -> None:
 
 
 class SubprocessSimAdapter(ExternalGameAdapter):
-    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v5.0.0).
+    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v5.1.0).
 
     Lets any external headless combat binary (Unity/C#, Unreal/C++, Rust, Go,
     Java, Node, or standalone Python server) plug into VeriDeck's MAP-Elites +
@@ -1838,6 +2001,17 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--generations", type=int, default=5)
     ap.add_argument("--psro-rounds", type=int, default=2)
     ap.add_argument("--holdout-pairs", type=int, default=16)
+    ap.add_argument(
+        "--cv-topup-target-pairs",
+        type=int,
+        default=96,
+        help="Direction E: target Hold-out pair count for the Sequential Power-Aware Top-up (default 96; 0 disables)",
+    )
+    ap.add_argument(
+        "--no-cv-topup",
+        action="store_true",
+        help="Disable the Cross-Version Sequential Power-Aware Top-up (fixed 24/32-pair Hold-out)",
+    )
     ap.add_argument("--rpc-timeout", type=float, default=30.0, help="Per-RPC timeout seconds")
     ap.add_argument("--verify-parity", action="store_true", help="Assert 1w vs Nw bit-for-bit gate parity")
     ap.add_argument("--out-json", default=None, help="Write JSON gate report compatible with analyze_report.py")
@@ -1850,6 +2024,16 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     if not base_cmd or not pat_cmd:
         ap.error("--base-cmd and --patched-cmd must both be non-empty commands")
     workers = max(1, int(args.workers))
+    th = GateThresholds()
+    req_target = int(args.cv_topup_target_pairs)
+    if bool(args.no_cv_topup) or req_target == 0:
+        th.enable_cross_version_topup = False
+    else:
+        if req_target < 0 or req_target > MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS:
+            ap.error(
+                f"--cv-topup-target-pairs must be 0 (disable) or in [1, {MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS}], got {req_target}"
+            )
+        th.cross_version_topup_target_pairs = req_target
     tier = str(args.budget_tier).strip().lower()
     if tier in BUDGET_TIERS:
         cfg = make_budget_config(tier, seed=int(args.seed))
@@ -1865,17 +2049,17 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
     with SubprocessSimPool(base_cmd, num_workers=workers, rpc_timeout_sec=args.rpc_timeout) as base_sim, \
          SubprocessSimPool(pat_cmd, num_workers=workers, rpc_timeout_sec=args.rpc_timeout) as pat_sim:
         if tier == "adaptive":
-            rep = run_external_adaptive_gate(base_sim, pat_sim, seed=int(args.seed), patch_label=args.label)
+            rep = run_external_adaptive_gate(base_sim, pat_sim, seed=int(args.seed), patch_label=args.label, thresholds=th)
         else:
-            rep = run_external_patch_gate(base_sim, pat_sim, cfg=cfg, patch_label=args.label)
+            rep = run_external_patch_gate(base_sim, pat_sim, cfg=cfg, thresholds=th, patch_label=args.label)
 
     if args.verify_parity and workers > 1:
         with SubprocessSimAdapter(base_cmd, rpc_timeout_sec=args.rpc_timeout) as b1, \
              SubprocessSimAdapter(pat_cmd, rpc_timeout_sec=args.rpc_timeout) as p1:
             if tier == "adaptive":
-                rep_1w = run_external_adaptive_gate(b1, p1, seed=int(args.seed), patch_label=args.label)
+                rep_1w = run_external_adaptive_gate(b1, p1, seed=int(args.seed), patch_label=args.label, thresholds=th)
             else:
-                rep_1w = run_external_patch_gate(b1, p1, cfg=cfg, patch_label=args.label)
+                rep_1w = run_external_patch_gate(b1, p1, cfg=cfg, thresholds=th, patch_label=args.label)
         checks = (
             ("gate_passed", rep["gate_passed"], rep_1w["gate_passed"]),
             ("loss_delta", round(rep["loss_delta"], 9), round(rep_1w["loss_delta"], 9)),
@@ -1883,6 +2067,8 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
             ("exploit_pat", round(rep["patched"]["exploitability"], 9), round(rep_1w["patched"]["exploitability"], 9)),
             ("cv_delta", round(rep["cross_version"]["causal_delta"], 9), round(rep_1w["cross_version"]["causal_delta"], 9)),
             ("cv_z", round(rep["cross_version"]["diff_z"], 6), round(rep_1w["cross_version"]["diff_z"], 6)),
+            ("cv_topup_triggered", rep["cross_version"].get("top_up_triggered"), rep_1w["cross_version"].get("top_up_triggered")),
+            ("cv_final_pairs", rep["cross_version"].get("top_up_final_pairs"), rep_1w["cross_version"].get("top_up_final_pairs")),
             ("cv_twin_seed", rep["cross_version"].get("witness", {}).get("seed_str"), rep_1w["cross_version"].get("witness", {}).get("seed_str")),
             ("cv_twin_flip", rep["cross_version"].get("witness", {}).get("causal_flip"), rep_1w["cross_version"].get("witness", {}).get("causal_flip")),
         )
@@ -1897,11 +2083,15 @@ def _cli_main(argv: Optional[Sequence[str]] = None) -> int:
 
     cv = rep["cross_version"]
     verdict = "PASS" if rep["gate_passed"] else "FAIL"
+    topup_note = (
+        f" | cv_topup_pairs={cv.get('top_up_initial_pairs', 0)}->{cv.get('top_up_final_pairs', 0)}"
+        if cv.get("top_up_triggered") else ""
+    )
     print(
         f"[VeriDeck External Gate v{BRIDGE_VERSION}] {args.label} -> {verdict} | "
         f"loss_delta={rep['loss_delta']:+.4f} | "
         f"cross_ver={cv['br_wr']*100:.1f}% vs {cv['base_wr']*100:.1f}% "
-        f"({cv['causal_delta']*100:+.1f}%, z={cv['diff_z']:.2f}) | "
+        f"({cv['causal_delta']*100:+.1f}%, z={cv['diff_z']:.2f}){topup_note} | "
         f"workers={workers} | elapsed={rep['elapsed_s']:.2f}s"
     )
     if rep["gate_reasons"]:

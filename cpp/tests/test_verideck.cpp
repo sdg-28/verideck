@@ -2326,7 +2326,7 @@ void test_v26_ismcts_same_turn_subtree_reuse_and_isolation() {
 }
 
 void test_v30_c_api_lifecycle_and_determinism() {
-    VERIDECK_CHECK(std::string(vd_version()) == "5.0.0");
+    VERIDECK_CHECK(std::string(vd_version()) == "5.1.0");
 #ifdef VERIDECK_SOURCE_DIR
     const std::string root = std::string(VERIDECK_SOURCE_DIR);
 #else
@@ -2947,6 +2947,175 @@ void test_v36_cross_version_twin_witness_and_non_mirror() {
               << ", pat_log=" << pv.cross_version_witness.patched_replay_log.size() << ")\n";
 }
 
+void test_v51_cross_version_power_aware_topup() {
+    // 1. Threshold parsing for the Direction E power-aware top-up fields
+    PatchSpec parsed = parse_patch_json_string(R"({
+        "cards": [],
+        "rules": {},
+        "thresholds": {
+            "cross_version_ci_threshold": 0.58,
+            "cross_version_topup_ci_floor": 0.40,
+            "cross_version_topup_target_pairs": 80
+        }
+    })");
+    VERIDECK_CHECK(std::abs(parsed.thresholds.cross_version_ci_threshold - 0.58) < 1e-9);
+    VERIDECK_CHECK(std::abs(parsed.thresholds.cross_version_topup_ci_floor - 0.40) < 1e-9);
+    VERIDECK_CHECK(parsed.thresholds.cross_version_topup_target_pairs == 80);
+    VERIDECK_CHECK(parsed.thresholds.enable_cross_version_topup);
+    {
+        auto must_throw = [](const char* json) {
+            try {
+                (void)parse_patch_json_string(json);
+                return false;
+            } catch (const std::exception&) {
+                return true;
+            }
+        };
+        VERIDECK_CHECK(must_throw(R"({"cards":[],"rules":{},"thresholds":{"cross_version_topup_target_pairs":0}})"));
+        VERIDECK_CHECK(must_throw(R"({"cards":[],"rules":{},"thresholds":{"cross_version_topup_target_pairs":-4}})"));
+        VERIDECK_CHECK(must_throw(R"({"cards":[],"rules":{},"thresholds":{"cross_version_topup_target_pairs":1025}})"));
+        VERIDECK_CHECK(must_throw(R"({"cards":[],"rules":{},"thresholds":{"cross_version_topup_target_pairs":96.5}})"));
+        VERIDECK_CHECK(must_throw(R"({"cards":[],"rules":{},"thresholds":{"cross_version_topup_ci_floor":0.60}})"));
+        VERIDECK_CHECK(must_throw(R"({"cards":[],"rules":{},"thresholds":{"cross_version_ci_threshold":1.5}})"));
+        VERIDECK_CHECK(must_throw(R"({"cards":[],"rules":{},"thresholds":{"enable_cross_version_topup":"yes"}})"));
+    }
+    {
+        PatchSpec parsed_off = parse_patch_json_string(R"({
+            "cards": [], "rules": {},
+            "thresholds": {"enable_cross_version_topup": false, "cross_version_topup_target_pairs": 1024}
+        })");
+        VERIDECK_CHECK(!parsed_off.thresholds.enable_cross_version_topup);
+        VERIDECK_CHECK(parsed_off.thresholds.cross_version_topup_target_pairs == 1024u);
+    }
+
+    // 2. Default initialization of new audit fields
+    PatchVerifyResult fresh;
+    VERIDECK_CHECK(!fresh.cross_version_topup_triggered);
+    VERIDECK_CHECK(fresh.cross_version_initial_pairs == 0);
+    VERIDECK_CHECK(fresh.cross_version_topup_added_pairs == 0);
+    VERIDECK_CHECK(fresh.cross_version_final_pairs == 0);
+
+    auto make_healthy = []() {
+        PatchVerifyResult r;
+        r.baseline.first_player_wr = 0.50;
+        r.patched.first_player_wr = 0.51;
+        r.baseline.skill_wr = 0.90;
+        r.patched.skill_wr = 0.90;
+        r.baseline.norm_entropy = 0.90;
+        r.patched.norm_entropy = 0.85;
+        return r;
+    };
+    PatchThresholds th;
+
+    // 3. TP after top-up: pooled 96 pairs, ci_low 0.56 > 0.54, exploit 0.16 > 0.12 -> FAIL with top-up note
+    {
+        PatchVerifyResult r = make_healthy();
+        r.cross_version_games = 192;
+        r.cross_version_br_wr = 0.66;
+        r.cross_version_base_wr = 0.35;
+        r.cross_version_causal_delta = 0.31;
+        r.cross_version_diff_z = 7.90;
+        r.cross_version_ci_low = 0.56;
+        r.cross_version_exploit = 0.16;
+        r.cross_version_topup_triggered = true;
+        r.cross_version_initial_pairs = 24;
+        r.cross_version_final_pairs = 96;
+        r.cross_version_initial_ci_low = 0.478;
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(!r.gate_passed);
+        bool found = false;
+        for (const auto& msg : r.gate_reasons) {
+            if (msg.find("Cross-Version Meta Break detected") != std::string::npos &&
+                msg.find("24->96") != std::string::npos &&
+                msg.find("power-aware top-up") != std::string::npos) found = true;
+        }
+        VERIDECK_CHECK(found);
+    }
+
+    // 4. FP guard: same causal/exploit signal but pooled ci_low 0.53 (still in ambiguous band, NOT > 0.54) -> PASS
+    {
+        PatchVerifyResult r = make_healthy();
+        r.cross_version_games = 192;
+        r.cross_version_br_wr = 0.66;
+        r.cross_version_base_wr = 0.35;
+        r.cross_version_causal_delta = 0.31;
+        r.cross_version_diff_z = 7.90;
+        r.cross_version_ci_low = 0.53;
+        r.cross_version_exploit = 0.16;
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(r.gate_passed);
+        VERIDECK_CHECK(r.gate_reasons.empty());
+    }
+
+    // 5. FP guard: ci_low > 0.54 but pooled exploit <= 0.12 (WR 0.60) -> PASS (exploit threshold untouched)
+    {
+        PatchVerifyResult r = make_healthy();
+        r.cross_version_games = 192;
+        r.cross_version_br_wr = 0.60;
+        r.cross_version_base_wr = 0.35;
+        r.cross_version_causal_delta = 0.25;
+        r.cross_version_diff_z = 5.50;
+        r.cross_version_ci_low = 0.70;
+        r.cross_version_exploit = 0.10;
+        evaluate_snapshot_gates(r, th, true);
+        VERIDECK_CHECK(r.gate_passed);
+        VERIDECK_CHECK(r.gate_reasons.empty());
+    }
+
+    // 6. Real C++ integration: force the ambiguous band deterministically on a planted broken patch
+    //    (ci_threshold=0.99, floor=0.0, target=32) so the top-up path executes and pools 24+8 pairs.
+    const std::string base_path = std::string(VERIDECK_SOURCE_DIR) + "/rules/core_duel.card";
+    CardDatabase db = DslParser::parse_file(base_path);
+    PatchSpec broken = parse_patch_json_string(R"({
+        "cards": [{"name": "Iron Squire", "cost": 1, "atk": 6, "hp": 6}],
+        "rules": {},
+        "thresholds": {
+            "cross_version_ci_threshold": 0.99,
+            "cross_version_topup_ci_floor": 0.0,
+            "cross_version_topup_target_pairs": 32
+        }
+    })");
+    PatchVerifyConfig cfg;
+    cfg.games = 20;
+    cfg.skill_games = 16;
+    cfg.ismcts_iters = 20;
+    cfg.deck_size = 20;
+    cfg.ablation_pairs = 12;
+    cfg.psro_rounds = 1;
+    cfg.num_threads = 2;
+    cfg.run_red_team = true;
+
+    PatchVerifyResult on = run_patch_verification(db, broken, cfg, 36001ULL);
+    VERIDECK_CHECK(on.cross_version_initial_pairs == 24);
+    VERIDECK_CHECK(on.cross_version_initial_games == 48);
+    VERIDECK_CHECK(on.cross_version_topup_triggered);
+    VERIDECK_CHECK(on.cross_version_topup_added_pairs == 8);
+    VERIDECK_CHECK(on.cross_version_final_pairs == 32);
+    VERIDECK_CHECK(on.cross_version_games == 64);
+    VERIDECK_CHECK(on.cross_version_initial_br_wr > 0.62);
+    VERIDECK_CHECK(on.cross_version_initial_causal_delta > 0.08);
+    VERIDECK_CHECK(on.cross_version_initial_diff_z >= 2.0);
+    VERIDECK_CHECK(on.cross_version_initial_exploit > 0.12);
+
+    PatchSpec broken_off = broken;
+    broken_off.thresholds.enable_cross_version_topup = false;
+    PatchVerifyResult off = run_patch_verification(db, broken_off, cfg, 36001ULL);
+    VERIDECK_CHECK(!off.cross_version_topup_triggered);
+    VERIDECK_CHECK(off.cross_version_topup_added_pairs == 0);
+    VERIDECK_CHECK(off.cross_version_final_pairs == 24);
+    VERIDECK_CHECK(off.cross_version_games == 48);
+    // Initial batch identical with/without top-up; with top-up disabled, final == initial.
+    VERIDECK_CHECK(std::abs(off.cross_version_br_wr - on.cross_version_initial_br_wr) < 1e-9);
+    VERIDECK_CHECK(std::abs(off.cross_version_ci_low - on.cross_version_initial_ci_low) < 1e-9);
+    VERIDECK_CHECK(std::abs(off.cross_version_br_wr - off.cross_version_initial_br_wr) < 1e-9);
+    VERIDECK_CHECK(std::abs(off.cross_version_diff_z - off.cross_version_initial_diff_z) < 1e-9);
+
+    std::cout << "[PASS] test_v51_cross_version_power_aware_topup (topup 24->32 pairs; initial wr="
+              << on.cross_version_initial_br_wr << " ci_lo=" << on.cross_version_initial_ci_low
+              << ", pooled wr=" << on.cross_version_br_wr << " ci_lo=" << on.cross_version_ci_low
+              << ", games=" << on.cross_version_games << ")\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3031,6 +3200,7 @@ int main(int argc, char** argv) {
         test_v31_regression_gate_catches_planted_bugs();
         test_v33_entropy_collapse_and_cross_version_fields();
         test_v36_cross_version_twin_witness_and_non_mirror();
+        test_v51_cross_version_power_aware_topup();
     });
 
     run_group("cache", []() {
@@ -3054,7 +3224,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (suite == "all") {
-        std::cout << "All 53 VeriDeck unit test suites passed.\n";
+        std::cout << "All 54 VeriDeck unit test suites passed.\n";
     } else {
         std::cout << "VeriDeck CTest suite '" << suite << "' passed.\n";
     }

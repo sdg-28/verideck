@@ -21,8 +21,13 @@ using verideck::core::JsonVal;
 using verideck::core::MiniJsonParser;
 using verideck::core::json_escape_str;
 
+// v5.1.0 Direction E hard cap for the Sequential Power-Aware Top-up target pair count.
+// Mirrors Python external_sim_bridge.MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS and bounds the
+// extra Hold-out work even if PatchThresholds is populated programmatically (not via JSON).
+constexpr uint32_t kMaxTopupTargetPairs = 1024u;
+
 constexpr const char* kSnapshotCacheFormatVersion = "4.1.0";  // serialization format unchanged since 4.1.0
-constexpr const char* kSnapshotEngineVersion = "5.0.0";
+constexpr const char* kSnapshotEngineVersion = "5.1.0";
 
 std::string weights_fingerprint(const HeuristicWeights& w) {
     std::ostringstream oss;
@@ -665,7 +670,9 @@ PatchSpec parse_patch_json_string(const std::string& json_text) {
         static const std::unordered_set<std::string> kAllowedThKeys = {
             "max_first_player_dev", "abs_max_first_player_dev", "max_exploitability",
             "max_exploit_increase", "max_cross_version_exploit", "min_entropy_drop",
-            "min_skill_wr", "max_otk_rate", "max_card_abs_delta"
+            "min_skill_wr", "max_otk_rate", "max_card_abs_delta",
+            "cross_version_ci_threshold", "cross_version_topup_ci_floor",
+            "cross_version_topup_target_pairs", "enable_cross_version_topup"
         };
         for (const auto& [tk, _] : it->second.obj) {
             if (kAllowedThKeys.find(tk) == kAllowedThKeys.end()) {
@@ -683,6 +690,34 @@ PatchSpec parse_patch_json_string(const std::string& json_text) {
         read_d("max_exploitability", spec.thresholds.max_exploitability);
         read_d("max_exploit_increase", spec.thresholds.max_exploit_increase);
         read_d("max_cross_version_exploit", spec.thresholds.max_cross_version_exploit);
+        read_d("cross_version_ci_threshold", spec.thresholds.cross_version_ci_threshold);
+        read_d("cross_version_topup_ci_floor", spec.thresholds.cross_version_topup_ci_floor);
+        if (auto tit = it->second.obj.find("cross_version_topup_target_pairs"); tit != it->second.obj.end()) {
+            if (tit->second.type != JsonVal::Type::Number || !std::isfinite(tit->second.num) ||
+                tit->second.num < 1.0 || tit->second.num > static_cast<double>(kMaxTopupTargetPairs) ||
+                tit->second.num != std::floor(tit->second.num)) {
+                throw std::runtime_error(
+                    "Threshold 'cross_version_topup_target_pairs' must be an integer in [1, " +
+                    std::to_string(kMaxTopupTargetPairs) + "]");
+            }
+            spec.thresholds.cross_version_topup_target_pairs = static_cast<uint32_t>(std::llround(tit->second.num));
+        }
+        if (auto tit = it->second.obj.find("enable_cross_version_topup"); tit != it->second.obj.end()) {
+            if (tit->second.type != JsonVal::Type::Bool) {
+                throw std::runtime_error("Threshold 'enable_cross_version_topup' must be a boolean");
+            }
+            spec.thresholds.enable_cross_version_topup = tit->second.b;
+        }
+        if (!std::isfinite(spec.thresholds.cross_version_ci_threshold) ||
+            spec.thresholds.cross_version_ci_threshold <= 0.0 || spec.thresholds.cross_version_ci_threshold > 1.0) {
+            throw std::runtime_error("Threshold 'cross_version_ci_threshold' must be a finite number in (0, 1]");
+        }
+        if (!std::isfinite(spec.thresholds.cross_version_topup_ci_floor) ||
+            spec.thresholds.cross_version_topup_ci_floor < 0.0 ||
+            spec.thresholds.cross_version_topup_ci_floor > spec.thresholds.cross_version_ci_threshold) {
+            throw std::runtime_error(
+                "Threshold 'cross_version_topup_ci_floor' must be a finite number in [0, cross_version_ci_threshold]");
+        }
         read_d("min_entropy_drop", spec.thresholds.min_entropy_drop);
         read_d("min_skill_wr", spec.thresholds.min_skill_wr);
         read_d("max_otk_rate", spec.thresholds.max_otk_rate);
@@ -850,7 +885,7 @@ void evaluate_snapshot_gates(PatchVerifyResult& res,
             res.gate_reasons.push_back(oss.str());
         }
         if (res.cross_version_games > 0 &&
-            res.cross_version_ci_low > 0.54 &&
+            res.cross_version_ci_low > th.cross_version_ci_threshold &&
             res.cross_version_exploit > th.max_cross_version_exploit &&
             res.cross_version_causal_delta > 0.08 &&
             res.cross_version_diff_z >= 2.0) {
@@ -862,7 +897,12 @@ void evaluate_snapshot_gates(PatchVerifyResult& res,
                 << "% base, +" << (res.cross_version_causal_delta * 100.0) << "% causal, z="
                 << std::setprecision(2) << res.cross_version_diff_z
                 << std::setprecision(1) << ", 95% CI low " << (res.cross_version_ci_low * 100.0)
-                << "%, exploit +" << (res.cross_version_exploit * 100.0) << "%)";
+                << "%, exploit +" << (res.cross_version_exploit * 100.0) << "%";
+            if (res.cross_version_topup_triggered) {
+                oss << ", hold-out pairs " << res.cross_version_initial_pairs << "->" << res.cross_version_final_pairs
+                    << " (power-aware top-up; initial CI low " << (res.cross_version_initial_ci_low * 100.0) << "%)";
+            }
+            oss << ")";
             res.gate_reasons.push_back(oss.str());
         }
     }
@@ -965,11 +1005,10 @@ PatchVerifyResult run_patch_verification(const CardDatabase& base_db,
         auto eval_vs_base_meta_crn = [&](const std::vector<uint16_t>& cand, uint32_t n_pairs, uint32_t iters, uint64_t eval_seed,
                                          double& out_pat_wr, double& out_pat_ci_lo, double& out_base_wr,
                                          double& out_diff, double& out_diff_z,
-                                         CounterfactualTwinWitness* out_witness = nullptr) {
+                                         CounterfactualTwinWitness* out_witness = nullptr,
+                                         const std::vector<CvPairRec>* prior_recs = nullptr,
+                                         std::vector<CvPairRec>* out_pooled_recs = nullptr) {
             const std::vector<double> opp_w = build_non_mirror_weights(cand);
-            std::vector<double> pair_pat(n_pairs, 0.5);
-            std::vector<double> pair_base(n_pairs, 0.5);
-            std::vector<double> pair_diff(n_pairs, 0.0);
             std::vector<CvPairRec> pair_recs(n_pairs);
             std::atomic<uint32_t> next_p{0};
             std::vector<std::thread> pool;
@@ -986,49 +1025,63 @@ PatchVerifyResult run_patch_verification(const CardDatabase& base_db,
                         const uint64_t s0 = eval_seed + p * 2ULL;
                         const uint64_t s1 = eval_seed + p * 2ULL + 1ULL;
 
-                        double pat_pts = 0.0;
                         MatchTelemetry pm0 = run_single_match(patched_engine, cand, opp, ai0, ai1, s0);
-                        if (pm0.winner == 0) pat_pts += 1.0;
-                        else if (pm0.winner == -1) pat_pts += 0.5;
                         MatchTelemetry pm1 = run_single_match(patched_engine, opp, cand, ai0, ai1, s1);
-                        if (pm1.winner == 1) pat_pts += 1.0;
-                        else if (pm1.winner == -1) pat_pts += 0.5;
-
-                        double base_pts = 0.0;
                         MatchTelemetry bm0 = run_single_match(base_engine, cand, opp, ai0, ai1, s0);
-                        if (bm0.winner == 0) base_pts += 1.0;
-                        else if (bm0.winner == -1) base_pts += 0.5;
                         MatchTelemetry bm1 = run_single_match(base_engine, opp, cand, ai0, ai1, s1);
-                        if (bm1.winner == 1) base_pts += 1.0;
-                        else if (bm1.winner == -1) base_pts += 0.5;
 
-                        pair_pat[p] = pat_pts * 0.5;
-                        pair_base[p] = base_pts * 0.5;
-                        pair_diff[p] = pair_pat[p] - pair_base[p];
                         pair_recs[p] = {opp_idx, s0, s1, pm0.winner, bm0.winner, pm1.winner, bm1.winner,
                                         pm0.total_turns, bm0.total_turns, pm1.total_turns, bm1.total_turns};
                     }
                 });
             }
             for (auto& th_obj : pool) th_obj.join();
+            // v5.1.0 (Direction E): 若传入 prior_recs（初始 Hold-out 批次），把新增批次追加到其后合并池化，
+            // 统计量与双生见证挑选一律在合并后的有序记录上重算（初始批次在前，保持种子可复现）。
+            std::vector<CvPairRec> all_recs;
+            if (prior_recs != nullptr) {
+                all_recs.reserve(prior_recs->size() + pair_recs.size());
+                all_recs.insert(all_recs.end(), prior_recs->begin(), prior_recs->end());
+                all_recs.insert(all_recs.end(), pair_recs.begin(), pair_recs.end());
+            } else {
+                all_recs = std::move(pair_recs);
+            }
+            if (out_pooled_recs != nullptr) {
+                *out_pooled_recs = all_recs;
+            }
+            const uint32_t n_total = static_cast<uint32_t>(all_recs.size());
+            auto pair_scores = [](const CvPairRec& rec, double& pat_pts, double& base_pts) {
+                auto game_pts = [](int8_t winner, int8_t seat) -> double {
+                    if (winner == seat) return 1.0;
+                    if (winner == -1) return 0.5;
+                    return 0.0;
+                };
+                pat_pts = 0.5 * (game_pts(rec.pw0, 0) + game_pts(rec.pw1, 1));
+                base_pts = 0.5 * (game_pts(rec.bw0, 0) + game_pts(rec.bw1, 1));
+            };
+            std::vector<double> pair_pat(n_total, 0.5);
+            std::vector<double> pair_base(n_total, 0.5);
+            std::vector<double> pair_diff(n_total, 0.0);
             double mean_pat = 0.0, mean_base = 0.0, mean_diff = 0.0;
-            for (uint32_t p = 0; p < n_pairs; ++p) {
+            for (uint32_t p = 0; p < n_total; ++p) {
+                pair_scores(all_recs[p], pair_pat[p], pair_base[p]);
+                pair_diff[p] = pair_pat[p] - pair_base[p];
                 mean_pat += pair_pat[p];
                 mean_base += pair_base[p];
                 mean_diff += pair_diff[p];
             }
-            const double inv_n = 1.0 / static_cast<double>(n_pairs);
+            const double inv_n = 1.0 / static_cast<double>(n_total);
             mean_pat *= inv_n;
             mean_base *= inv_n;
             mean_diff *= inv_n;
             double var_pat = 0.0, var_diff = 0.0;
-            if (n_pairs > 1) {
-                for (uint32_t p = 0; p < n_pairs; ++p) {
+            if (n_total > 1) {
+                for (uint32_t p = 0; p < n_total; ++p) {
                     var_pat += (pair_pat[p] - mean_pat) * (pair_pat[p] - mean_pat);
                     var_diff += (pair_diff[p] - mean_diff) * (pair_diff[p] - mean_diff);
                 }
-                var_pat /= static_cast<double>(n_pairs - 1);
-                var_diff /= static_cast<double>(n_pairs - 1);
+                var_pat /= static_cast<double>(n_total - 1);
+                var_diff /= static_cast<double>(n_total - 1);
             }
             const double se_pat = std::sqrt(var_pat * inv_n);
             const double se_diff = std::sqrt(var_diff * inv_n);
@@ -1038,17 +1091,17 @@ PatchVerifyResult run_patch_verification(const CardDatabase& base_db,
             out_diff = mean_diff;
             out_diff_z = (se_diff > 1e-6) ? (mean_diff / se_diff) : ((mean_diff > 1e-6) ? 10.0 : 0.0);
 
-            if (out_witness != nullptr && n_pairs > 0) {
+            if (out_witness != nullptr && n_total > 0) {
                 // 确定性顺序挑选双生反事实见证：优先选同种子下基线未胜、补丁反杀取胜的因果翻转对局
                 bool found_flip = false;
                 bool found_win = false;
-                uint64_t sel_seed = pair_recs[0].s0;
+                uint64_t sel_seed = all_recs[0].s0;
                 bool sel_br_first = true;
-                std::size_t sel_opp_idx = pair_recs[0].opp_idx;
+                std::size_t sel_opp_idx = all_recs[0].opp_idx;
                 int best_turn_gain = -9999;
 
-                for (uint32_t p = 0; p < n_pairs && !found_flip; ++p) {
-                    const auto& rec = pair_recs[p];
+                for (uint32_t p = 0; p < n_total && !found_flip; ++p) {
+                    const auto& rec = all_recs[p];
                     struct GameCand { uint64_t s; bool bf; int8_t pw; int8_t bw; uint32_t pt; uint32_t bt; };
                     const GameCand gcs[2] = {
                         {rec.s0, true,  rec.pw0, rec.bw0, rec.pt0, rec.bt0},
@@ -1123,15 +1176,48 @@ PatchVerifyResult run_patch_verification(const CardDatabase& base_db,
         const uint32_t ho_pairs = 24;
         const uint32_t ho_iters = std::min<uint32_t>(50, std::max<uint32_t>(25, cfg.ismcts_iters));
         double ho_wr = 0.5, ho_ci_lo = 0.0, ho_base_wr = 0.5, ho_diff = 0.0, ho_diff_z = 0.0;
+        std::vector<CvPairRec> ho_recs;
         eval_vs_base_meta_crn(cands[best_idx], ho_pairs, ho_iters, seed ^ 0xC4055B2EULL,
-                              ho_wr, ho_ci_lo, ho_base_wr, ho_diff, ho_diff_z, &res.cross_version_witness);
+                              ho_wr, ho_ci_lo, ho_base_wr, ho_diff, ho_diff_z, &res.cross_version_witness,
+                              nullptr, &ho_recs);
+        double cv_exploit = std::max(0.0, ho_wr - 0.5);
+        res.cross_version_initial_pairs = ho_pairs;
+        res.cross_version_initial_br_wr = ho_wr;
+        res.cross_version_initial_base_wr = ho_base_wr;
+        res.cross_version_initial_causal_delta = ho_diff;
+        res.cross_version_initial_diff_z = ho_diff_z;
+        res.cross_version_initial_ci_low = ho_ci_lo;
+        res.cross_version_initial_exploit = cv_exploit;
+        res.cross_version_initial_games = ho_pairs * 2;
+        res.cross_version_topup_added_pairs = 0;
+        res.cross_version_topup_triggered = false;
+        // v5.1.0 (Direction E): Sequential Power-Aware Top-up.
+        // 24-pair paired SE ~7.5% on high-variance engines made ci_low > 0.54 effectively require
+        // ~68.7% observed WR and missed 62.5% breaks. If all causal/exploitability conditions hold
+        // but ci_low lands in the ambiguous band [floor, threshold], extend ONLY this single champion
+        // with an independently derived seed batch up to the target pair count and re-gate on pooled data.
+        const uint32_t cv_topup_target = std::min<uint32_t>(
+            kMaxTopupTargetPairs, std::max<uint32_t>(ho_pairs, th.cross_version_topup_target_pairs));
+        if (th.enable_cross_version_topup && ho_pairs < cv_topup_target &&
+            cv_exploit > th.max_cross_version_exploit && ho_diff > 0.08 && ho_diff_z >= 2.0 &&
+            !(ho_ci_lo > th.cross_version_ci_threshold) && ho_ci_lo >= th.cross_version_topup_ci_floor) {
+            const uint32_t add_pairs = cv_topup_target - ho_pairs;
+            std::vector<CvPairRec> pooled_recs;
+            eval_vs_base_meta_crn(cands[best_idx], add_pairs, ho_iters, seed ^ 0xC4055C59ULL,
+                                  ho_wr, ho_ci_lo, ho_base_wr, ho_diff, ho_diff_z, &res.cross_version_witness,
+                                  &ho_recs, &pooled_recs);
+            res.cross_version_topup_triggered = true;
+            res.cross_version_topup_added_pairs = add_pairs;
+            cv_exploit = std::max(0.0, ho_wr - 0.5);
+        }
+        res.cross_version_final_pairs = ho_pairs + res.cross_version_topup_added_pairs;
         res.cross_version_br_wr = ho_wr;
         res.cross_version_base_wr = ho_base_wr;
         res.cross_version_causal_delta = ho_diff;
         res.cross_version_diff_z = ho_diff_z;
         res.cross_version_ci_low = ho_ci_lo;
-        res.cross_version_exploit = std::max(0.0, ho_wr - 0.5);
-        res.cross_version_games = ho_pairs * 2;
+        res.cross_version_exploit = cv_exploit;
+        res.cross_version_games = res.cross_version_final_pairs * 2;
         res.cross_version_deck = cands[best_idx];
     }
     evaluate_snapshot_gates(res, th, cfg.run_red_team);

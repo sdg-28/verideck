@@ -128,4 +128,53 @@ python benchmarks/run_locm_case_study.py --workers 4
 python examples/run_cpp_stdio_gate.py --workers 4 --ipc-bench-matches 1000
 ```
 
-**v5.0.0 真实开源引擎参考实现（第三方非自研）**：`examples/essence_wars_stdio_server.py` 把开源卡牌对战引擎 Essence-Wars（MIT，PyPI `essence-wars==0.12.0`）接入本协议；`verideck doctor`、`verideck gate` 与 `benchmarks/run_essence_wars_case_study.py` 可直接使用（安装与映射说明见 `docs/ESSENCE_WARS_INTEGRATION.md`，实测见 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`）。
+**v5.0.0 真实开源引擎参考实现（第三方非自研）**：`examples/essence_wars_stdio_server.py` 把开源卡牌对战引擎 Essence-Wars（MIT，PyPI `essence-wars==0.12.0`）接入本协议；`verideck doctor`、`verideck gate` 与 `benchmarks/run_essence_wars_case_study.py` 可直接使用（安装与映射说明见 `docs/ESSENCE_WARS_INTEGRATION.md`，实测见 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`）。该适配器自 v5.1.0 起同时支持 `seed_str`（`resolve_request_seed`：数字串精确解析为 63-bit 整数并优先于 `seed`，非法/负数按结构化 `error` 拒绝）与 `seed` 回退；`--self-test` 覆盖 `policy=random` 确定性。
+
+---
+
+# Cross-Version Meta Break 的二阶段功效感知 Hold-out 增补（Sequential Power-Aware Top-up，v5.1.0）
+
+当 `Cross-Version Meta Break` 的初始 Hold-out 处于"效应量/因果条件已成立、但置信下界落在阈值附近"的统计模糊带时，门禁会**一次性**追加独立种子配对并池化重算。该机制在 C++ `run_patch_verification` 与 Python `run_external_patch_gate` 两侧语义一致。
+
+## 1. 触发条件与流程
+
+- **初始 Hold-out**：C++ 固定 `24` 对（48 局）；Python 为 `24` 对（`pop_size >= 28` 时为 `32` 对）。`rng` 种子独立派生（`cross_version_holdout` 域），与 v5.0 的初批完全一致。
+- **追加资格（全部满足才触发）**：
+  - `enable_cross_version_topup = true`（默认）且 `cross_version_topup_target_pairs > 初始对数`；
+  - `exploit > 0.12 && causal_delta > 0.08 && diff_z >= 2.0`（沿用既有确认条件，不做改动）；
+  - `cross_version_topup_ci_floor <= ci_low <= cross_version_ci_threshold`（默认 `[0.42, 0.54]`；注意 `ci_low == 0.54` 在模糊带内会触发增补，而最终仍要求 `ci_low > 0.54` 才判 FAIL）。
+- **增补与池化**：用**独立派生种子**（`cross_version_topup` 域）追加配对直至目标对数（默认 `96` 对 = 192 局；仅对当前唯一 champion 执行），与初批全部配对记录合并后重算均值、ddof=1 样本标准差、`diff_z`、95% CI（截断到 `[0,1]`）、`exploit` 与双生反事实见证。
+- **最终判定**：仍按**原封不动的四条件** `ci_low > 0.54 && exploit > max_cross_version_exploit (0.12) && causal_delta > 0.08 && diff_z >= 2.0`（`ci_low` 阈值可经 `cross_version_ci_threshold` 配置），只执行一次增补，**禁止二次追加**。
+- **不触发时**：输出与 v5.0 逐位一致（顶端 `br_wr/base_wr/causal_delta/diff_z/ci_low/exploit/games` 即初批值，`top_up_triggered=false`）。
+
+## 2. 配置键与默认值
+
+| 位置 | 键 | 默认 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `patch.json` `thresholds` / `GateThresholds` / `PatchThresholds` | `cross_version_ci_threshold` | `0.54` | 确认用 `ci_low` 阈值（未触发增补时也可独立使用）；须在 `(0, 1]` |
+| 同上 | `cross_version_topup_ci_floor` | `0.42` | 模糊带下界（`ci_low < 0.42` 视为欠功效，不追样本直接 PASS）；须在 `[0, cross_version_ci_threshold]` |
+| 同上 | `cross_version_topup_target_pairs` | `96` | 池化目标对数；须为 `[1, 1024]` 的整数（**硬上限 1024 对**，Python `MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS` 与 C++ `kMaxTopupTargetPairs` 一致，防误配导致超长运行）；C++ `parse_patch_json` 对非数/越界抛异常；Python `GateThresholds` 构造时校验；CLI 设 `0` 表示禁用（负值或 >1024 为参数错误） |
+| 同上 | `enable_cross_version_topup` | `true` | **布尔开关**：C++ `PatchThresholds` 与 JSON `patch.json` `thresholds.enable_cross_version_topup`；Python `GateThresholds` 与 `verideck.project.json` `thresholds.enable_cross_version_topup`（`project_config.py` 校验其为 bool） |
+| CLI（`external_sim_bridge.py`） | `--cv-topup-target-pairs <int>` / `--no-cv-topup` | `96` / 不填 | 0 或 `--no-cv-topup` 禁用 |
+
+**筛选与终审的阈值策略（`external_auto_balance.py`，防止 top-up 扰动 ES 适应度地形）**：自动调平器的 Stage 1/2（候选搜索与 Hold-out 入围）显式使用 `enable_cross_version_topup=False` 的快速 24/32 对基线 Hold-out；只有 Stage 3 无偏最终确认使用完整生产门禁（top-up 启用）。因此调平搜索结果与 v5.0 保持同一适应度口径（v5.1.0 实测：top-up 一旦进入筛选阶段会改变被选冠军，导致 `run_live_combat_drill.py` Drill 2 的最终确认因 Red-Team `UNCOUNTERED_THREAT` 而失败；筛选阶段关闭后 3/3 drill 恢复 PASS）；正式 CI/发布门禁（`verideck gate`、`--verify-patch`、`run_external_patch_gate` 默认）始终启用 top-up。
+
+## 3. 报告字段（`cross_version` 对象）
+
+- 原有字段 `br_wr`、`base_wr`、`causal_delta`、`diff_z`、`ci_low`、`exploit`、`games`（以及 `deck`/`scout_max_causal_delta`/`witness`）：**始终为最终池化值**（未触发 = 初始值）。
+- 新增审计字段：`top_up_triggered`（bool）、`top_up_initial_pairs`、`top_up_added_pairs`、`top_up_final_pairs`、`initial_br_wr`、`initial_base_wr`、`initial_causal_delta`、`initial_diff_z`、`initial_ci_low`、`initial_exploit`、`initial_games`。
+- 触发时门禁 reason 文本与 stdout/CLI 行追加 `hold-out pairs 24->N (power-aware top-up; initial CI low X%)` 与 `cv_topup_pairs=24->N`；`--verify-parity` 额外比对 `cv_topup_triggered` 与 `cv_final_pairs`。
+
+## 4. 统计口径诚实披露（必读）
+
+- 该增补**不是**严格 group-sequential / α-spending 过程（无 OBF/Pocock 边界或 α 消耗），也没有采用组合 p 值/组合检验；它是"预先固定模糊带 + 一次性增补 + 用池化样本重算朴素 CI"的功效补救。
+- 中期查看后按结果决定追加样本、再按名义 1.96 常规区间判断，会抬高 I 类错误（Proschan & Hunsberger 1995 https://digirepo.wip.nlm.nih.gov/txt/nlm:nlmuid-101760568-pdf ；FDA 2019 Adaptive Designs 指南 https://www.hhs.gov/guidance/sites/default/files/hhs-guidance-documents/FDA/28545126fnl.pdf）；promising zone 设计只有在增补区域预先固定时才可沿用常规检验（Mehta & Pocock 2011 https://onlinelibrary.wiley.com/doi/pdf/10.1002/sim.4102 ；ICH E20 https://www.hhs.gov/guidance/sites/default/files/hhs-guidance-documents/FDA/e20_adaptive_designs_for_clinical_trials.pdf）。本实现固定了模糊带 `[0.42, 0.54]`、目标对数与"仅一次"，但仍**不宣称 FPR 已被解析控制**；FPR 影响以经验基准实测为准（8 场景回归基准 + 多种子门禁消融基准 `V3_VeriDeck_Full` 对照）。
+- 可选停止后朴素 CI 的名义覆盖率可能偏倚（可高估或低估，方向不定），报告中 `ci_low` 应理解为附带披露的池化样本近似区间，而非严格频率学覆盖保证。
+
+## 5. 关联的模板一致性检查与发布回归（v5.1.0）
+
+```bash
+python python/sim_protocol.py --check-templates       # 4 个多语言模板 ↔ schema required tokens 静态断言（required 由 $defs 推导；optional 为人工维护在产子集，optional_not_enforced 列出 axis_names/seed_str/record_replay；含 Node 模板复用 SDK 校验）
+python python/test_cross_version_topup.py             # 方向 E top-up 单元测试（纯标准库）
+pwsh scripts/verify_release.ps1 -Quick                # 编译 + CTest + 54 组单测 + 全部自测/doctor/模板检查
+```

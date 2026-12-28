@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.0.0 博弈论数值平衡全景体检报告生成器
+VeriDeck v5.1.0 博弈论数值平衡全景体检报告生成器
 轻工业仪器美学 (Braun / Teenage Engineering 风格)，零外部 CDN 离线单文件 HTML：
 1. 单卡/实体多维体检表：IS-MCTS 消融 ΔWR / Benjamini-Hochberg FDR q-value / 95% Wilson CI
 2. Home-Advantage Bradley-Terry (去先手偏差强度 pi 与全局先手乘子 gamma) + Empirical Bayes 稀疏矩阵收缩
@@ -15,7 +15,7 @@ import math
 from collections import Counter
 from pathlib import Path
 
-VERIDECK_VERSION = "5.0.0"
+VERIDECK_VERSION = "5.1.0"
 
 
 def wilson_interval(wins: float, total: int, z: float = 1.96) -> tuple[float, float]:
@@ -925,7 +925,7 @@ def render_html(summary: dict, output_path: Path, title_suffix: str = "") -> Non
 <div class="container">
   <header>
     <div>
-      <div class="eyebrow mono">VERIDECK BALANCE DIAGNOSTIC INSTRUMENT / V5.0.0</div>
+      <div class="eyebrow mono">VERIDECK BALANCE DIAGNOSTIC INSTRUMENT / V5.1.0</div>
       <h1>回合制卡牌数值平衡全景体检报告 {html_lib.escape(title_suffix)}</h1>
     </div>
     <div class="meta-bar mono">
@@ -1559,6 +1559,13 @@ def render_patch_verify_html(data: dict, output_path: Path, title_suffix: str = 
         cv_z = float(cv.get("diff_z", 0.0))
         cv_ci_lo = float(cv.get("ci_low", 0.0)) * 100.0
         cv_exp = float(cv.get("exploit", 0.0)) * 100.0
+        cv_topup_html = ""
+        if cv.get("top_up_triggered"):
+            cv_topup_html = (
+                f" · <span style='color:#b45309;font-weight:700;'>Power-aware top-up: "
+                f"{int(cv.get('top_up_initial_pairs', 0))}→{int(cv.get('top_up_final_pairs', 0))} pairs "
+                f"(initial CI low {float(cv.get('initial_ci_low', 0.0))*100.0:.1f}%)</span>"
+            )
         cv_deck_counts = Counter(cv.get("deck") or [])
         cv_deck_str = ", ".join(f"{html_lib.escape(str(k))}×{v}" for k, v in sorted(cv_deck_counts.items()))
         cv_color = "#991b1b" if (cv_ci_lo > 54.0 and cv_delta > 8.0 and cv_z >= 2.0) else "#166534"
@@ -1601,7 +1608,7 @@ def render_patch_verify_html(data: dict, output_path: Path, title_suffix: str = 
     <div style="font-size:13.5px;margin-bottom:8px;">
       Patched Champion vs. Non-Mirror Baseline Nash Meta: <strong>{cv_br:.1f}% WR</strong> vs. <strong>{cv_base:.1f}%</strong> base counterfactual
       (<span style="color:{cv_color};font-weight:700;">{cv_delta:+.1f}% causal, z={cv_z:.2f}</span>)
-      · 95% CI Low: <code>{cv_ci_lo:.1f}%</code> · Exploit: <code>+{cv_exp:.1f}%</code> · Games: <code>{int(cv.get('games', 0))}</code>
+      · 95% CI Low: <code>{cv_ci_lo:.1f}%</code> · Exploit: <code>+{cv_exp:.1f}%</code> · Games: <code>{int(cv.get('games', 0))}</code>{cv_topup_html}
     </div>
     <div style="font-size:12px;color:#334155;"><strong>Dominant Patched Build:</strong> {cv_deck_str or 'N/A'}</div>{twin_html}
   </section>"""
@@ -1707,11 +1714,15 @@ def main() -> None:
         print(f"Max |Card ΔWR|   : {b['max_abs_card_delta']*100:.1f}% -> {p['max_abs_card_delta']*100:.1f}%")
         cv = data.get("cross_version") or {}
         if int(cv.get("games", 0)) > 0:
+            topup_txt = (
+                f", topup={int(cv.get('top_up_initial_pairs', 0))}->{int(cv.get('top_up_final_pairs', 0))}p"
+                if cv.get("top_up_triggered") else ""
+            )
             print(
                 f"Cross-Version    : {float(cv.get('br_wr', 0.5))*100:.1f}% WR vs "
                 f"{float(cv.get('base_wr', 0.5))*100:.1f}% base "
                 f"({float(cv.get('causal_delta', 0.0))*100:+.1f}% causal, z={float(cv.get('diff_z', 0.0)):.2f}, "
-                f"CI_lo={float(cv.get('ci_low', 0.0))*100:.1f}%)"
+                f"CI_lo={float(cv.get('ci_low', 0.0))*100:.1f}%{topup_txt})"
             )
         if data.get("gate_reasons"):
             print("Gate Violations  :")

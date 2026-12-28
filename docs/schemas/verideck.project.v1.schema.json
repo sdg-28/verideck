@@ -44,7 +44,11 @@
         "max_exploit_increase": { "type": "number", "minimum": 0.0, "maximum": 0.45 },
         "max_cross_version_exploit": { "type": "number", "minimum": 0.01, "maximum": 0.45 },
         "max_otk_rate": { "type": "number", "minimum": 0.01, "maximum": 1.0 },
-        "min_entropy_drop": { "type": "number", "minimum": 0.05, "maximum": 1.0 }
+        "min_entropy_drop": { "type": "number", "minimum": 0.05, "maximum": 1.0 },
+        "cross_version_ci_threshold": { "type": "number", "minimum": 0.01, "maximum": 1.0 },
+        "cross_version_topup_ci_floor": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "cross_version_topup_target_pairs": { "type": "integer", "minimum": 1, "maximum": 1024 },
+        "enable_cross_version_topup": { "type": "boolean" }
       },
       "additionalProperties": false
     },

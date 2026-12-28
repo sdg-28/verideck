@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.0.0 Real Open-Source Engine Integration: Essence-Wars JSON-Stdio Adapter (`verideck.sim.v1`).
+VeriDeck v5.1.0 Real Open-Source Engine Integration: Essence-Wars JSON-Stdio Adapter (`verideck.sim.v1`).
 
 This adapter plugs a **third-party, non-self-built** open-source card-battle engine — Essence-Wars
 (PyPI `essence-wars`, MIT, Rust core with PyO3 Python bindings) — into VeriDeck's
@@ -46,12 +46,31 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 PINNED_ENGINE_VERSION = "0.12.0"
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
+_SEED_STR_RE = re.compile(r"^-?[0-9]+$")
+
+
+def resolve_request_seed(req: Dict[str, Any]) -> int:
+    """Resolve a verideck.sim.v1 SimulateRequest seed; exact `seed_str` wins over lossy float `seed`.
+
+    Mirrors the Python/Node SDK rule: when `seed_str` (decimal string) is present it is parsed as an
+    arbitrary-precision int, guarding 63/64-bit seeds against IEEE-754 53-bit truncation in JS/Lua hosts.
+    """
+    raw_str = req.get("seed_str")
+    if raw_str is not None:
+        if not isinstance(raw_str, str) or not _SEED_STR_RE.match(raw_str.strip()):
+            raise ValueError(f"seed_str must be a decimal integer string, got {raw_str!r}")
+        return int(raw_str.strip())
+    raw_seed = req.get("seed", 1)
+    if isinstance(raw_seed, bool) or not isinstance(raw_seed, int):
+        raise ValueError(f"seed must be an int, got {raw_seed!r}")
+    return int(raw_seed)
 
 # Real (non-test) decks shipped by essence-wars 0.12.0, sorted for a stable catalog id mapping.
 # The 8 `*_test` decks in `list_decks()` are engine unit-test fixtures and are intentionally excluded.
@@ -289,14 +308,12 @@ def serve_stdio(game_mode: str, policy: str, max_steps: int, allow_other_version
             elif op == "simulate":
                 deck_p0 = _resolve_build(req.get("build_p0"), "build_p0")
                 deck_p1 = _resolve_build(req.get("build_p1"), "build_p1")
-                raw_seed = req.get("seed", 1)
-                if isinstance(raw_seed, bool) or not isinstance(raw_seed, int):
-                    raise ValueError(f"seed must be an int, got {raw_seed!r}")
+                raw_seed = resolve_request_seed(req)
                 reply = play_match(
                     ew,
                     deck_p0,
                     deck_p1,
-                    int(raw_seed),
+                    raw_seed,
                     game_mode=game_mode,
                     policy=policy,
                     record_replay=bool(req.get("record_replay", False)),
@@ -349,6 +366,34 @@ def run_self_test() -> int:
         pass
     print("[OK] negative seed rejected (verideck.sim.v1 seed minimum: 0)")
 
+    # 2c) seed_str wins over lossy float seed and preserves 63-bit precision exactly.
+    big_seed_str = "5648426374100168515"
+    parsed_seed = resolve_request_seed({"seed": 5648426374100168000, "seed_str": big_seed_str})
+    assert parsed_seed == int(big_seed_str) and parsed_seed != 5648426374100168000, "seed_str must override float seed"
+    assert resolve_request_seed({"seed": 12345}) == 12345, "int seed fallback broken"
+    for bad in ({"seed_str": "12x"}, {"seed_str": 123}, {"seed": True}, {"seed": "123"}):
+        try:
+            resolve_request_seed(bad)
+            raise AssertionError(f"invalid seed payload accepted: {bad}")
+        except ValueError:
+            pass
+    try:
+        play_match(ew, "sovereign_lifesteal", "artificer_tokens", resolve_request_seed({"seed_str": "-7"}))
+        raise AssertionError("negative seed_str was not rejected by play_match")
+    except ValueError:
+        pass
+    e_big = play_match(ew, "sovereign_lifesteal", "artificer_tokens", parsed_seed)
+    e_big2 = play_match(ew, "sovereign_lifesteal", "artificer_tokens", parsed_seed)
+    assert e_big == e_big2, "seed_str-resolved match non-deterministic"
+    print(f"[OK] seed_str exactness: 63-bit '{big_seed_str}' parsed exactly (int seed fallback + 4 invalid payloads rejected)")
+
+    # 2d) random policy determinism: identical (decks, seed) under --policy random is bit-identical.
+    ra = play_match(ew, "sovereign_lifesteal", "artificer_tokens", 12345, policy="random", record_replay=True)
+    rb = play_match(ew, "sovereign_lifesteal", "artificer_tokens", 12345, policy="random", record_replay=True)
+    assert ra == rb, "random policy is non-deterministic for identical (decks, seed)"
+    assert ra["winner"] in (-1, 0, 1) and ra["turns"] >= 1
+    print(f"[OK] random policy determinism: seed=12345 -> winner={ra['winner']} turns={ra['turns']}")
+
     # 3) Both seats are playable (seat swap accepted, winner in valid domain).
     d = play_match(ew, "artificer_tokens", "sovereign_lifesteal", 12345)
     assert d["winner"] in (-1, 0, 1) and d["turns"] >= 1
@@ -385,7 +430,7 @@ def run_self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="VeriDeck v5.0.0 Essence-Wars (third-party real engine) JSON-Stdio Adapter for verideck.sim.v1"
+        description="VeriDeck v5.1.0 Essence-Wars (third-party real engine) JSON-Stdio Adapter for verideck.sim.v1"
     )
     ap.add_argument("--serve", action="store_true", help="Run as persistent JSON-Lines stdin/stdout server")
     ap.add_argument(

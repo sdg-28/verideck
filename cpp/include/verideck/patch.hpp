@@ -23,6 +23,14 @@ struct PatchThresholds {
     double max_exploitability = 0.08;        // 红队终态 Hold-out 可利用度上限
     double max_exploit_increase = 0.03;      // 红队可利用度较基线最大允许增幅
     double max_cross_version_exploit = 0.12; // 跨版本红队（新版本冠军打基线 Meta）可利用度上限
+    // v5.1.0 (Direction E): Cross-Version Hold-out 确认阈值 + 序贯功效感知增补（Sequential Power-Aware Top-up）
+    // 初始 24 对 Hold-out 的 95% CI 下界须 > cross_version_ci_threshold 才判 Meta Break；
+    // 若因果/可利用度条件已全部满足但 ci_low 落在 [cross_version_topup_ci_floor, cross_version_ci_threshold]
+    // 的模糊带，仅对该单一候选按独立派生种子追加 Hold-out 对至 cross_version_topup_target_pairs 并合并重算。
+    double cross_version_ci_threshold = 0.54;
+    double cross_version_topup_ci_floor = 0.42;
+    uint32_t cross_version_topup_target_pairs = 96;
+    bool enable_cross_version_topup = true;
     double min_entropy_drop = 0.35;          // Meta 归一化熵最大允许跌幅（且新熵 < 0.35 即有效卡组 < 1.87 垄断才触发）
     double min_skill_wr = 0.80;              // 技巧深度下限
     double max_otk_rate = 0.30;              // <=4T 极速斩杀率上限
@@ -136,6 +144,19 @@ struct PatchVerifyResult {
     uint32_t cross_version_games = 0;
     std::vector<uint16_t> cross_version_deck;
     CounterfactualTwinWitness cross_version_witness;
+    // v5.1.0 (Direction E): 序贯功效感知增补（Sequential Power-Aware Top-up）审计字段
+    // 顶层 cross_version_* 始终为门禁实际使用的最终统计（未增补时 == initial_*）。
+    bool cross_version_topup_triggered = false;
+    uint32_t cross_version_initial_pairs = 0;
+    uint32_t cross_version_topup_added_pairs = 0;
+    uint32_t cross_version_final_pairs = 0;
+    double cross_version_initial_br_wr = 0.5;
+    double cross_version_initial_base_wr = 0.5;
+    double cross_version_initial_causal_delta = 0.0;
+    double cross_version_initial_diff_z = 0.0;
+    double cross_version_initial_ci_low = 0.0;
+    double cross_version_initial_exploit = 0.0;
+    uint32_t cross_version_initial_games = 0;
 };
 
 // 计算 CardDatabase 全量内容指纹（覆盖全部规则参数、阵营表、卡牌属性、光环/奥秘与字节码），杜绝跨规则缓存污染

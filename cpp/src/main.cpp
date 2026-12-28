@@ -150,7 +150,7 @@ void write_patch_verify_json(const std::string& path,
     };
     ofs << "{\n";
     ofs << "  \"mode\": \"patch_verify\",\n";
-    ofs << "  \"verideck_version\": \"5.0.0\",\n";
+    ofs << "  \"verideck_version\": \"5.1.0\",\n";
     ofs << "  \"ruleset_fp\": \"" << json_escape(database_fingerprint(db)) << "\",\n";
     ofs << "  \"rules_file\": \"" << json_escape(rules_path) << "\",\n";
     ofs << "  \"patch_file\": \"" << json_escape(patch_path) << "\",\n";
@@ -178,6 +178,17 @@ void write_patch_verify_json(const std::string& path,
         << ", \"ci_low\": " << pv.cross_version_ci_low
         << ", \"exploit\": " << pv.cross_version_exploit
         << ", \"games\": " << pv.cross_version_games
+        << ", \"top_up_triggered\": " << (pv.cross_version_topup_triggered ? "true" : "false")
+        << ", \"top_up_initial_pairs\": " << pv.cross_version_initial_pairs
+        << ", \"top_up_added_pairs\": " << pv.cross_version_topup_added_pairs
+        << ", \"top_up_final_pairs\": " << pv.cross_version_final_pairs
+        << ", \"initial_br_wr\": " << pv.cross_version_initial_br_wr
+        << ", \"initial_base_wr\": " << pv.cross_version_initial_base_wr
+        << ", \"initial_causal_delta\": " << pv.cross_version_initial_causal_delta
+        << ", \"initial_diff_z\": " << pv.cross_version_initial_diff_z
+        << ", \"initial_ci_low\": " << pv.cross_version_initial_ci_low
+        << ", \"initial_exploit\": " << pv.cross_version_initial_exploit
+        << ", \"initial_games\": " << pv.cross_version_initial_games
         << ", \"deck\": "; write_deck_names(pv.cross_version_deck);
     const auto& cw = pv.cross_version_witness;
     ofs << ", \"witness\": {\"seed\": " << cw.seed
@@ -1179,7 +1190,12 @@ int main(int argc, char** argv) {
                           << std::setprecision(2) << pv.cross_version_diff_z
                           << std::setprecision(1) << ", 95% CI low " << (pv.cross_version_ci_low * 100.0)
                           << "%, exploit +" << (pv.cross_version_exploit * 100.0)
-                          << "%, " << pv.cross_version_games << "g)\n";
+                          << "%, " << pv.cross_version_games << "g"
+                          << (pv.cross_version_topup_triggered
+                                  ? (", pairs " + std::to_string(pv.cross_version_initial_pairs) + "->" +
+                                     std::to_string(pv.cross_version_final_pairs) + " power-aware top-up")
+                                  : std::string())
+                          << ")\n";
                 if (pv.cross_version_witness.seed != 0 && !pv.cross_version_witness.patched_replay_log.empty()) {
                     const auto& cw = pv.cross_version_witness;
                     auto w_lbl = [](int8_t w) -> const char* {

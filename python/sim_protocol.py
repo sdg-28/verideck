@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.0.0 External Simulator Protocol (`verideck.sim.v1`) Validator & Diagnostic Doctor.
+VeriDeck v5.1.0 External Simulator Protocol (`verideck.sim.v1`) Validator & Diagnostic Doctor.
 
 Validates any external JSON-Stdio combat server (C++, Unity C#, Node.js, Rust, Go, Python)
 against the frozen `verideck.sim.v1` wire specification (`docs/schemas/verideck.sim.v1.schema.json`):
@@ -38,7 +38,81 @@ import external_sim_bridge as esb  # noqa: E402
 
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 SUPPORTED_PROTOCOL_VERSIONS = ("verideck.sim.v1",)
-DOCTOR_VERSION = "5.0.0"
+DOCTOR_VERSION = "5.1.0"
+
+# v5.1.0 (Direction A+D): polyglot templates statically checked against verideck.sim.v1 schema fields
+TEMPLATE_FILES = (
+    "examples/sdk_templates/node_stdio_server.mjs",
+    "examples/sdk_templates/UnityHeadlessServer.cs",
+    "examples/sdk_templates/rust_stdio_server.rs",
+    "examples/sdk_templates/go_stdio_server.go",
+)
+
+
+def check_templates_against_schema() -> Dict[str, Any]:
+    """Static field-consistency assertion: all 4 shipped templates vs docs/schemas/verideck.sim.v1.schema.json.
+
+    Verifies (without requiring dotnet/go/rustc toolchains) that every template source contains all
+    schema-REQUIRED request/response/op tokens plus a curated set of canonical optional wire fields
+    that the shipped templates emit today. Required tokens are derived from the schema `$defs`
+    (not hand-listed); the optional set is hand-maintained and explicitly reported as such
+    (`optional_not_enforced` lists schema optional properties from InfoResponse / SimulateRequest /
+    SimulateResponse that are NOT required of all templates: axis_names, seed_str, and record_replay
+    — the Rust template omits record_replay). The batch RPC (`simulate_batch` / `matches`) is NOT
+    covered by this static template check.
+    """
+    schema_path = REPO_ROOT / "docs" / "schemas" / "verideck.sim.v1.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    defs = schema["$defs"]
+    info_req = list(defs["InfoResponse"]["required"])  # ["name", "build_size", "catalog"]
+    sim_resp_req = list(defs["SimulateResponse"]["required"])  # ["winner", "turns"]
+    sim_req_props = defs["SimulateRequest"]["properties"]
+    core_req = [f for f in ("build_p0", "build_p1", "seed") if f in sim_req_props]
+    ops = [
+        defs["InfoRequest"]["properties"]["op"]["const"],
+        defs["SimulateRequest"]["properties"]["op"]["const"],
+        defs["QuitRequest"]["properties"]["op"]["const"],
+    ]
+    schema_optional_properties: List[str] = []
+    for def_name, req_keys in (
+        ("InfoResponse", info_req),
+        ("SimulateRequest", ["op", "build_p0", "build_p1", "seed"]),
+        ("SimulateResponse", sim_resp_req),
+        ("SimulateBatchRequest", ["op", "matches"]),
+    ):
+        for k in (defs[def_name].get("properties") or {}):
+            if k not in req_keys and k not in schema_optional_properties:
+                schema_optional_properties.append(k)
+    # Curated, hand-maintained in-production optional subset (see docstring; not exhaustive).
+    canonical_optional = ["protocol_version", "allow_duplicates", "max_copies", "fast_otk", "infinite_loop", "replay_log"]
+    required_tokens = list(dict.fromkeys(info_req + sim_resp_req + core_req + ops + canonical_optional))
+    templates: Dict[str, Any] = {}
+    for rel in TEMPLATE_FILES:
+        p = REPO_ROOT / rel
+        text = p.read_text(encoding="utf-8")
+        missing = [tok for tok in required_tokens if tok not in text]
+        templates[rel] = {"ok": not missing, "missing": missing}
+    # Direction A: Node template must reuse the exported SDK validator
+    node_rel = "examples/sdk_templates/node_stdio_server.mjs"
+    sdk_rel = "sdk/node/verideck_sdk.mjs"
+    node_text = (REPO_ROOT / node_rel).read_text(encoding="utf-8")
+    sdk_text = (REPO_ROOT / sdk_rel).read_text(encoding="utf-8")
+    node_reuses_sdk = (
+        "verideck_sdk.mjs" in node_text
+        and "validateMatchResult" in node_text
+        and "export function validateMatchResult" in sdk_text
+    )
+    return {
+        "ok": all(v["ok"] for v in templates.values()) and node_reuses_sdk,
+        "schema": str(schema_path.relative_to(REPO_ROOT)).replace("\\", "/"),
+        "required_tokens": required_tokens,
+        "required_tokens_source": "derived from schema $defs (required lists + op consts + SimulateRequest core fields)",
+        "optional_tokens_source": "curated in-production subset (hand-maintained, not exhaustive)",
+        "schema_optional_properties": schema_optional_properties,
+        "optional_not_enforced": [k for k in schema_optional_properties if k not in canonical_optional],
+        "templates": templates,
+        "node_template_reuses_sdk_validateMatchResult": node_reuses_sdk,
+    }
 
 
 def _validate_info_payload(info: Any) -> Tuple[List[str], List[str]]:
@@ -350,10 +424,15 @@ def _run_self_test() -> int:
     r_bv = diagnose_simulator([sys.executable, "-c", badver_code], rpc_timeout_sec=3.0)
     assert not r_bv["passed"] and any("protocol_version" in e for e in r_bv["errors"]), f"Doctor failed version check: {r_bv}"
 
+    # 1b. Static field-consistency of all 4 polyglot templates vs verideck.sim.v1.schema.json (Direction A+D)
+    tpl = check_templates_against_schema()
+    assert tpl["ok"], f"Polyglot template/schema field drift detected: {tpl}"
+
     print(
         f"[PASS] sim_protocol doctor self-test (v{DOCTOR_VERSION}, {SIM_PROTOCOL_VERSION}) | "
         f"Py=OK | C++={'OK (' + str(cpp_mps) + ' m/s)' if cpp_mps else 'SKIP'} | "
-        f"Node={'OK' if node_ok else 'SKIP'} | neg_tests=4/4 (nondet, crash, timeout={dt_h:.2f}s, bad_ver)"
+        f"Node={'OK' if node_ok else 'SKIP'} | templates=4/4 ({len(tpl['required_tokens'])} tokens) | "
+        f"neg_tests=4/4 (nondet, crash, timeout={dt_h:.2f}s, bad_ver)"
     )
     return 0
 
@@ -365,12 +444,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--bench-matches", type=int, default=40, help="Throughput probe match count")
     ap.add_argument("--out-json", default=None, help="Optional diagnostic report JSON path")
     ap.add_argument("--self-test", action="store_true", help="Run positive polyglot + 4 adversarial negative self-tests")
+    ap.add_argument("--check-templates", action="store_true", help="Static field-consistency check: 4 polyglot templates vs verideck.sim.v1 schema")
     args = ap.parse_args(argv)
 
     if args.self_test:
         return _run_self_test()
+    if args.check_templates:
+        tpl = check_templates_against_schema()
+        print(json.dumps(tpl, indent=2, ensure_ascii=False))
+        return 0 if tpl["ok"] else 1
     if not args.cmd:
-        ap.error("--cmd is required unless --self-test is passed")
+        ap.error("--cmd is required unless --self-test/--check-templates is passed")
 
     cmd_tokens = esb._split_cmd_cli(args.cmd)
     rep = diagnose_simulator(cmd_tokens, rpc_timeout_sec=float(args.rpc_timeout), bench_matches=int(args.bench_matches))

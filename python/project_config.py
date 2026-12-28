@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.0.0 Unified Project Configuration Loader, Validator & Runner (`verideck.project.json`).
+VeriDeck v5.1.0 Unified Project Configuration Loader, Validator & Runner (`verideck.project.json`).
 
 Eliminates memorizing 15+ CLI flags by centralizing game engine commands, search budget tier,
 statistical thresholds, designer preservation targets, mechanism-level policies, seeds, and
@@ -39,7 +39,7 @@ import sim_protocol as sp_doc  # noqa: E402
 import workbench_generator as wg  # noqa: E402
 
 PROJECT_SCHEMA_VERSION = "verideck.project.v1"
-PROJECT_RUNNER_VERSION = "5.0.0"
+PROJECT_RUNNER_VERSION = "5.1.0"
 
 ALLOWED_TOP_KEYS = {
     "schema_version", "project_name", "mode", "engine", "label",
@@ -63,6 +63,8 @@ ALLOWED_THRESHOLD_KEYS = {
     "max_first_player_dev", "abs_max_first_player_dev",
     "max_exploitability", "max_exploit_increase",
     "max_cross_version_exploit", "max_otk_rate", "min_entropy_drop",
+    "cross_version_ci_threshold", "cross_version_topup_ci_floor",
+    "cross_version_topup_target_pairs", "enable_cross_version_topup",
 }
 ALLOWED_TARGET_KEYS = {
     "target_p0_wr", "target_entropy", "target_avg_turns",
@@ -174,8 +176,29 @@ def validate_project_config(raw: Any, project_dir: Optional[Path] = None) -> Lis
             if unk:
                 errors.append(f"Unknown keys in thresholds: {unk}")
             for tk, tv in th.items():
+                if tk == "enable_cross_version_topup":
+                    if not isinstance(tv, bool):
+                        errors.append("thresholds.enable_cross_version_topup must be a boolean")
+                    continue
                 if not isinstance(tv, (int, float)) or isinstance(tv, bool) or not math.isfinite(float(tv)):
                     errors.append(f"thresholds.{tk} must be a finite number")
+            if "cross_version_topup_target_pairs" in th:
+                tv = th["cross_version_topup_target_pairs"]
+                if isinstance(tv, (int, float)) and not isinstance(tv, bool) and math.isfinite(float(tv)):
+                    if float(tv) != int(tv) or int(tv) < 1 or int(tv) > esb.MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS:
+                        errors.append(
+                            f"thresholds.cross_version_topup_target_pairs must be an integer in [1, {esb.MAX_CROSS_VERSION_TOPUP_TARGET_PAIRS}]"
+                        )
+            _raw_thr = th.get("cross_version_ci_threshold", 0.54)
+            _raw_flr = th.get("cross_version_topup_ci_floor", 0.42)
+            if (isinstance(_raw_thr, (int, float)) and not isinstance(_raw_thr, bool)
+                    and isinstance(_raw_flr, (int, float)) and not isinstance(_raw_flr, bool)):
+                _thr, _flr = float(_raw_thr), float(_raw_flr)
+                if math.isfinite(_thr):
+                    if not (0.0 < _thr <= 1.0):
+                        errors.append("thresholds.cross_version_ci_threshold must be in (0, 1]")
+                    if math.isfinite(_flr) and not (0.0 <= _flr <= _thr):
+                        errors.append("thresholds.cross_version_topup_ci_floor must be in [0, cross_version_ci_threshold]")
             if "max_first_player_dev" in th and "abs_max_first_player_dev" in th:
                 if float(th["abs_max_first_player_dev"]) < float(th["max_first_player_dev"]):
                     errors.append("thresholds.abs_max_first_player_dev must be >= thresholds.max_first_player_dev")
@@ -312,7 +335,13 @@ def _build_thresholds(raw: Dict[str, Any]) -> esb.GateThresholds:
     th_d = raw.get("thresholds") or {}
     defaults = esb.GateThresholds().__dict__.copy()
     for k, v in th_d.items():
-        if k in defaults:
+        if k not in defaults:
+            continue
+        if k == "enable_cross_version_topup":
+            defaults[k] = bool(v)
+        elif k == "cross_version_topup_target_pairs":
+            defaults[k] = int(round(float(v)))
+        else:
             defaults[k] = float(v)
     return esb.GateThresholds(**defaults)
 

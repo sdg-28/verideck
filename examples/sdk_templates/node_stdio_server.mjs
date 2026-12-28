@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * VeriDeck v5.0.0 Polyglot SDK Template — Zero-Dependency Node.js JSON-Stdio Combat Server (`verideck.sim.v1`).
+ * VeriDeck v5.1.0 Polyglot SDK Template — Zero-Dependency Node.js JSON-Stdio Combat Server (`verideck.sim.v1`).
  *
  * Plugs directly into VeriDeck's `SubprocessSimAdapter` / `SubprocessSimPool` & `verideck gate`
  * over newline-delimited stdin/stdout JSON (diagnostics on stderr).
+ * Match results are validated/sanitized by the public `validateMatchResult` helper exported from
+ * `sdk/node/verideck_sdk.mjs` (relative ESM import; still zero npm dependencies).
  *
  * Usage:
  *   node examples/sdk_templates/node_stdio_server.mjs --label NodeArena_v1.0 --synergy-mult 1.05
@@ -13,6 +15,7 @@
  *     --workers 4 --verify-parity
  */
 import readline from "node:readline";
+import { validateMatchResult } from "../../sdk/node/verideck_sdk.mjs";
 
 const args = process.argv.slice(2);
 let label = "NodeTacticalArena_v1.0";
@@ -179,7 +182,7 @@ rl.on("line", (line) => {
     );
   } else if (req.op === "simulate") {
     const out = simulate(req.build_p0 || [], req.build_p1 || [], req.seed || 0, Boolean(req.record_replay));
-    process.stdout.write(JSON.stringify(out) + "\n");
+    process.stdout.write(JSON.stringify(validateMatchResult(out)) + "\n");
   } else if (req.op === "quit") {
     rl.close();
     process.exit(0);

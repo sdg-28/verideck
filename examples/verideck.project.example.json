@@ -14,7 +14,11 @@
     "max_first_player_dev": 0.08,
     "abs_max_first_player_dev": 0.15,
     "max_exploitability": 0.08,
-    "max_cross_version_exploit": 0.12
+    "max_cross_version_exploit": 0.12,
+    "cross_version_ci_threshold": 0.54,
+    "cross_version_topup_ci_floor": 0.42,
+    "cross_version_topup_target_pairs": 96,
+    "enable_cross_version_topup": true
   },
   "designer_target": {
     "target_p0_wr": 0.50,

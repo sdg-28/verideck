@@ -1,4 +1,4 @@
-# 真实开源引擎接入案例：Essence-Wars × `verideck.sim.v1`（v5.0.0）
+# 真实开源引擎接入案例：Essence-Wars × `verideck.sim.v1`（v5.0.0 接入；v5.1.0 方向 E 复核）
 
 本文件是 VeriDeck v5.0.0 主线交付（`docs/NEXT_STEPS.md` §5 方向 C）的第三方引擎接入文档：把**非自研、真实存在的开源卡牌对战引擎 Essence-Wars** 通过 `verideck.sim.v1` 协议接入 VeriDeck，给出可复现的选型依据、字段映射、运行命令、实测报告与诚实边界。
 
@@ -134,7 +134,7 @@ python python/verideck_cli.py gate `
   --patched-cmd "python examples/essence_wars_stdio_server.py --serve --game-mode attrition --policy greedy" `
   --label ess_wars_duel_to_attrition --workers 2 --out-json build/ess_wars_gate.json --out-pr-md build/ess_wars_pr.md
 
-# 4) 完整可复现案例（doctor + 校正复核 + 三种真实配置遥测审计 + 三个真实门禁场景；约 2.5 分钟）
+# 4) 完整可复现案例（doctor + 校正复核 + 三种真实配置遥测审计 + 三个真实门禁场景；约 3 分钟，含方向 E top-up）
 python benchmarks/run_essence_wars_case_study.py --workers 2
 #    快速自检（不写正式报告，约 25s）
 python benchmarks/run_essence_wars_case_study.py --self-test
@@ -142,12 +142,12 @@ python benchmarks/run_essence_wars_case_study.py --self-test
 
 产物：
 
-- `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`（正式报告；带版本号 v5.0.0）
+- `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`（正式报告；版本 v5.1.0，含 §3.3 Direction E top-up 审计表）
 - `build/essence_wars_gate_<scenario>.json`（机器可读门禁报告，不提交，可重生成）
 
 ---
 
-## 6. 实测结论（2026-12-28，v5.0.0）
+## 6. 实测结论（2026-12-28；v5.0.0 接入 / v5.1.0 方向 E 复核）
 
 完整数据、逐牌组表格与见证原文见 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`。要点：
 
@@ -159,8 +159,13 @@ python benchmarks/run_essence_wars_case_study.py --self-test
    - 即：真实开源引擎确实存在幅度很大的真实失衡，并非 VeriDeck 自造 mock。
 3. **真实引擎门禁（`run_external_patch_gate`，两独立 `SubprocessSimPool`，快照一致可复现）**：
    - `control_same_rules`（相同规则 vs 相同规则）→ **FAIL**（`Red-Team detected UNCOUNTERED_THREAT after PSRO expansion`）：基线/补丁快照逐字相等，门禁是确定性的；失败来自"真实发行 meta 本身有无法被 12 牌组空间内红队克制的支配牌组"这一绝对健康度条件——说明门禁不会对第三方引擎放水。
-   - `mode_switch_duel_attrition`（`essence_duel` → `attrition`，引擎原生规则开关）→ **PASS，但这是 v4.x 门禁的一个真实假阴性发现**：因果反事实高达 +33.3 pp（z=5.13），却因 24 对 Hold-out 的 `ci_low=47.8%` 未超过 `ci_low > 0.54` 的跨版本阈值而未触发；同时 §2 遥测显示 `attrition` 并不更平衡。已记入 `docs/NEXT_STEPS.md` 的 v6.0 候选（**未在本轮修改门禁本身**）。
-   - `policy_swap_greedy_random`（`greedy` → `random`，引擎原生 bot 策略开关）→ **FAIL**（`Cross-Version Meta Break`：85.4% vs 29.2% base，+56.2% causal，z=8.11，CI low 71.6%，exploit +35.4%），并给出同种子双生见证（`plague_volatile` vs `deathmaster_assassin`，base 1/31T → patched 0/31T，`causal_flip=True`）。
+   - `mode_switch_duel_attrition`（`essence_duel` → `attrition`，引擎原生规则开关）→ **PASS（v5.1.0 方向 E 复核：24 对欠功效 → 96 对池化后的决断性 PASS）**：
+     - v5.0.0 初始 24 对 Hold-out：62.5% vs 29.2% base（+33.3 pp，z=5.13，`ci_low=47.8%`，exploit +12.5%），因 `ci_low ≤ 0.54` 未触发 `Cross-Version Meta Break`，当时被记为"v4.x 假阴性发现"。
+     - v5.1.0 Sequential Power-Aware Top-up：初始 `ci_low=47.8%` 落在模糊带 `[0.42, 0.54]` 且 `exploit>0.12 && delta>0.08 && z>=2.0` 已满足 → 追加独立种子批次至 **96 对（192 局）**池化重算：**`br_wr 58.85%` vs base `35.42%`、`causal_delta +23.44 pp`、`z=7.93`、`ci_low 51.3%`、`exploit 8.85%`**。
+     - **判定仍为 PASS**：池化后真实因果效应依然很大（+23.4 pp）且统计上高度显著，但未达预注册的 effect-size 红线（`ci_low > 54%` 与 `exploit > 12%`）。这不是"漏检被修好"，而是把 24 对高方差下的边缘读数**精确化**为"真实但不足以判定 Meta Break"；门禁 `0.54` 阈值未被放宽。同时 §2 遥测显示 `attrition` 并不更平衡。
+     - **口径修订**：v5.0.0 `docs/NEXT_STEPS.md` 曾写"验收：`mode_switch_duel_attrition` 被正确判 FAIL"，该验收口径本身不成立（不改阈值就无法在统计上支持 FAIL），已在 v5.1.0 文档如实更正。
+     - **统计披露**：该 top-up 是一次性、预先固定模糊带与目标对数的功效补救，**不是** group-sequential / α-spending 矫正；可选停止后朴素 CI 覆盖率可能有偏，FPR 是否抬升以回归/消融基准实测为准（见 `docs/EXTERNAL_PROTOCOL.md` 对应章节）。
+   - `policy_swap_greedy_random`（`greedy` → `random`，引擎原生 bot 策略开关）→ **FAIL**（`Cross-Version Meta Break`：85.4% vs 29.2% base，+56.2% causal，z=8.11，CI low 71.6%，exploit +35.4%），并给出同种子双生见证（`plague_volatile` vs `deathmaster_assassin`，base 1/31T → patched 0/31T，`causal_flip=True`）；初始 `ci_low=71.6% > 54%`，不触发 top-up。
 
 ---
 
@@ -174,6 +179,7 @@ python benchmarks/run_essence_wars_case_study.py --self-test
 6. **`fast_otk` 无引擎语义**：适配器以 `turns <= 5` 做协议兼容映射，实测确会偶发命中（见报告 §4 边界原文），不要把它当 OTK 诊断。
 7. **平台范围**：仅在 Windows x64 + Python 3.13.16 + `essence-wars==0.12.0` cp313-win_amd64 wheel 实测；Linux/macOS/其他 Python 版本未实测。
 8. **上游事实时效**：星标数、最新提交、未来版本行为未纳入契约；文档只对 2026-12-28 核实到的 PyPI 元数据、本机 0.12.0 行为与可访问的来源负责（来源与可信等级见 §1；上游仓库 URL 当日 404 已如实标注）。
+9. **对照条件与 top-up 不对称**：`control_same_rules` 的 FAIL 来自绝对 meta 健康门禁（`UNCOUNTERED_THREAT`），与跨版本增量无关，top-up 在相同规则下永不触发；top-up 只作用于跨版本 Hold-out，且 C++ 初批固定 24 对、Python 为 24/32 对（`pop_size>=28`），两侧最终都扩至同一目标 96 对；`mode_switch_duel_attrition` 在 top-up 后仍 PASS，说明门禁捕获的是"足够大且可决断"的 Meta Break，而非任意显著因果差异。
 
 ---
 

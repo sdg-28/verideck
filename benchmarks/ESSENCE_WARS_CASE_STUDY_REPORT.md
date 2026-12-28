@@ -1,4 +1,4 @@
-# VeriDeck v5.0.0 Real Open-Source Engine Case Study: Essence-Wars
+# VeriDeck v5.1.0 Real Open-Source Engine Case Study: Essence-Wars
 
 First non-self-built third-party engine integration case for VeriDeck's `verideck.sim.v1` protocol
 and `verideck.telemetry.v1` meta audit (Direction C of `docs/NEXT_STEPS.md` §5).
@@ -18,16 +18,16 @@ and `verideck.telemetry.v1` meta audit (Direction C of `docs/NEXT_STEPS.md` §5)
 ## 1. Protocol Conformance (`verideck doctor`)
 
 ```
-[VeriDeck Protocol Doctor v5.0.0 (verideck.sim.v1)] PASS (2.00s)
+[VeriDeck Protocol Doctor v5.1.0 (verideck.sim.v1)] PASS (1.35s)
   [PASS] handshake_info | name=EssenceWars_0.12.0_essence_duel_greedy | proto=verideck.sim.v1 | catalog=12 | build_size=1
   [PASS] single_simulate
   [PASS] determinism
   [PASS] replay_witness | events=87
-  [PASS] throughput_probe | 120.6 matches/sec (40 matches in 0.3316s)
+  [PASS] throughput_probe | 176.9 matches/sec (40 matches in 0.2262s)
   [PASS] graceful_quit
 ```
 
-- doctor exit code: **0** (3.34s); command: `python python/verideck_cli.py doctor --cmd 'python examples/essence_wars_stdio_server.py --serve'`
+- doctor exit code: **0** (2.14s); command: `python python/verideck_cli.py doctor --cmd 'python examples/essence_wars_stdio_server.py --serve'`
 - Adapter calibration table reproduced exactly from a fresh full round-robin: **True**
 
 ## 2. Real Deck Meta Audit (`verideck.telemetry.v1` → `analyze_report.analyze_external_telemetry`)
@@ -102,9 +102,9 @@ not a VeriDeck balance verdict on the engine itself.
 
 | Scenario | Base → Patched | Verdict | Cross-Ver WR vs Base (Δ, z, CI low, exploit) | Meta entropy | Exploitability | Red-Team status | Witness | Time |
 | :--- | :--- | :---: | :--- | :--- | :--- | :--- | :--- | ---: |
-| `control_same_rules` | Control: identical real rules (essence_duel + greedy) vs identical (essence_duel + greedy), two independent subprocess pools | **FAIL** | 75.0% vs 75.0% (+0.0%, z=0.00, CI low 61.8%, +25.0%) | 0.460→0.460 | 34.4%→34.4% | UNCOUNTERED_THREAT→UNCOUNTERED_THREAT | red_team_psro seed=5596029660178280275 P0=archon_burst P1=sovereign_lifesteal patched=0/17T | 18.3s |
-| `mode_switch_duel_attrition` | Engine-native rule mode switch: essence_duel + greedy vs attrition + greedy | **PASS** | 62.5% vs 29.2% (+33.3%, z=5.13, CI low 47.8%, +12.5%) | 0.460→0.472 | 34.4%→0.0% | UNCOUNTERED_THREAT→ABSORBED_BY_META | twin seed=1652194364861511114 br=plague_volatile vs meta=deathmaster_assassin base=1/31T patched=0/31T flip=True | 20.8s |
-| `policy_swap_greedy_random` | Engine-native bot policy swap: essence_duel + greedy vs essence_duel + random | **FAIL** | 85.4% vs 29.2% (+56.2%, z=8.11, CI low 71.6%, +35.4%) | 0.460→0.320 | 34.4%→9.4% | UNCOUNTERED_THREAT→ROBUST_META | cross_version_twin seed=1652194364861511114 P0=plague_volatile P1=deathmaster_assassin base=1/31T patched=0/31T | 9.4s |
+| `control_same_rules` | Control: identical real rules (essence_duel + greedy) vs identical (essence_duel + greedy), two independent subprocess pools | **FAIL** | 75.0% vs 75.0% (+0.0%, z=0.00, CI low 61.8%, +25.0%) | 0.460→0.460 | 34.4%→34.4% | UNCOUNTERED_THREAT→UNCOUNTERED_THREAT | red_team_psro seed=5596029660178280275 P0=archon_burst P1=sovereign_lifesteal patched=0/17T | 17.5s |
+| `mode_switch_duel_attrition` | Engine-native rule mode switch: essence_duel + greedy vs attrition + greedy | **PASS** | 58.9% vs 35.4% (+23.4%, z=7.93, CI low 51.3%, +8.9%, top-up 24→96p) | 0.460→0.472 | 34.4%→0.0% | UNCOUNTERED_THREAT→ABSORBED_BY_META | twin seed=1652194364861511114 br=plague_volatile vs meta=deathmaster_assassin base=1/31T patched=0/31T flip=True | 26.0s |
+| `policy_swap_greedy_random` | Engine-native bot policy swap: essence_duel + greedy vs essence_duel + random | **FAIL** | 85.4% vs 29.2% (+56.2%, z=8.11, CI low 71.6%, +35.4%) | 0.460→0.320 | 34.4%→9.4% | UNCOUNTERED_THREAT→ROBUST_META | cross_version_twin seed=1652194364861511114 P0=plague_volatile P1=deathmaster_assassin base=1/31T patched=0/31T | 11.1s |
 
 ### 3.1 Gate reasons & witness (verbatim)
 
@@ -127,25 +127,50 @@ These three verdicts are reported as measured; none is tuned or asserted:
 1. **`control_same_rules` → FAIL** — with two identical real-engine pools the
    baseline and patched snapshots are identical (`snapshot_equal=True`), so the gate is deterministic;
    any failure here comes from absolute meta-health criteria applied to the real shipped engine. Observed reasons: Red-Team detected UNCOUNTERED_THREAT after PSRO expansion.
-   In the v5.0 run the real `essence_duel` GreedyBot meta contains a dominant deck that Red-Team PSRO cannot counter within
-   the 12-deck build space, so the gate refuses the meta even with zero diff — i.e. the gate is not a rubber stamp for
-   third-party engines. (If a future engine release produces a balanced meta, this control would flip to PASS.)
+   The real `essence_duel` GreedyBot meta contains a dominant deck that Red-Team PSRO cannot counter within the
+   12-deck build space, so the gate refuses an unhealthy shipped meta even with zero diff — i.e. the gate is not a
+   rubber stamp for third-party engines. This is an **absolute meta-health gate**, not a baseline-relative regression:
+   identical rules still FAIL because the patched state itself is unhealthy. Top-up triggered: `False`
+   (causal diff is 0, so the top-up predicate can never fire on identical rules).
 2. **`mode_switch_duel_attrition` → PASS** — measured causal counterfactual for the
-   patched best-response deck: 62.5% WR vs 29.2% base (+33.3 pp, z=5.13, CI low 47.8%); patched red-team status `ABSORBED_BY_META` with empirical exploitability 0.0%.
-   The gate's cross-version fail condition (`run_external_patch_gate`) fires only when ALL of the following hold:
-   `ci_low > 0.54`, `exploit > 0.12`, `causal_delta > 0.08`, `diff_z >= 2.0`. Because the 24-pair hold-out CI lower bound
-   here is 47.8% (<= 54%), the cross-version clause does not fire —
-   and meanwhile the §2 round-robin telemetry shows the patched `attrition` mode is *not* more balanced
-   (field WR spread 56.2 pp vs 55.7 pp in `essence_duel`).
-   If the verdict above is PASS, this is a **real-engine false-negative finding** for the v4.x gate: with a 12-build
-   deck space and a 24-pair cross-version hold-out, a genuine rule-mode switch can slip through. Recorded as a v6.0
-   candidate in `docs/NEXT_STEPS.md` (the gate itself is NOT altered inside this release-integration task).
+   patched best-response deck: 58.9% WR vs 35.4% base (+23.4 pp, z=7.93, CI low 51.3%, exploit +8.9%); patched red-team status `ABSORBED_BY_META` with empirical exploitability 0.0%.
+   The gate's cross-version fail condition fires only when ALL of the following hold: `ci_low > 0.54`, `exploit > 0.12`,
+   `causal_delta > 0.08`, `diff_z >= 2.0` (unchanged in v5.1.0; `cross_version_ci_threshold` is configurable).
+   - **Initial 24-pair Hold-out**: 62.5% WR vs 29.2% base (+33.3 pp, z=5.13, CI low 47.8%, exploit +12.5%). With all causal/exploitability
+     conditions met but `ci_low` inside the ambiguous band [0.42, 0.54], v5.1.0 Direction E appended an independently
+     seeded batch of 72 pairs to a total of 96 pairs (192 games) for this single champion.
+   - **Pooled 96-pair verdict**: 58.9% WR vs 35.4% base (+23.4 pp, z=7.93, CI low 51.3%, exploit +8.9%).
+   - **What the top-up changed (honest revision of the v5.0 reading)**: the 24-pair sample looked like an
+     under-powered missed Meta Break (62.5% WR / exploit +12.5% just above 12%), but with the pooled Hold-out the
+     point estimate settles at 58.9% WR (exploit +8.9% <= 12%) and CI low 51.3% (<= 54%).
+     The rule-mode switch has a real, large causal effect vs the baseline meta (base WR 35.4%, delta +23.4 pp, z=7.93),
+     *but* once measured decisively it does not reach the pre-registered effect-size boundary (patched WR > 62%).
+     Under v5.1.0 the case is therefore **resolved as a precise PASS on the pooled Hold-out**, not as an under-powered
+     escape. A genuinely stronger, high-variance break (pooled WR clearly above 62%) is caught by the same top-up; see
+     `python/test_cross_version_topup.py` P2 and C++ `test_v51_cross_version_power_aware_topup`. Meanwhile the §2
+     round-robin telemetry shows the patched `attrition` mode is not more balanced (field WR spread
+     56.2 pp vs 55.7 pp in `essence_duel`).
 3. **`policy_swap_greedy_random` → FAIL** — measured causal counterfactual:
    85.4% WR vs 29.2% base (+56.2 pp, z=8.11, CI low 71.6%). Cross-version twin witness:    `plague_volatile` vs baseline meta `deathmaster_assassin` seed=1652194364861511114 (base 1/31T → patched 0/31T, causal_flip=True).
-   This is a real policy-induced meta break caught by the same protocol that failed-open on the rule-mode switch,
-   complete with a replay-bearing witness. Verdicts are opposite on the two real knobs; both are reported honestly.
+   Top-up triggered: `False` (initial CI low 71.6% already > 54%, so the gate decides directly).
+   This is a real policy-induced meta break caught by the same protocol that, on the rule-mode switch, resolved to a
+   precise PASS once the Hold-out was powered up. Verdicts differ across the two real knobs; both are reported honestly.
 
-## 4. Honest Boundaries (real-engine integration, v5.0)
+### 3.3 Direction E top-up audit (v5.1.0)
+
+| Scenario | Top-up triggered | Pairs (initial → final) | Initial WR / CI low / exploit | Pooled WR / CI low / exploit | Games | Verdict |
+| :--- | :---: | :--- | :--- | :--- | ---: | :---: |
+| `control_same_rules` | no | 24 → 24 | 75.0% / 61.8% / +25.0% | 75.0% / 61.8% / +25.0% | 48 | **FAIL** |
+| `mode_switch_duel_attrition` | YES | 24 → 96 | 62.5% / 47.8% / +12.5% | 58.9% / 51.3% / +8.9% | 192 | **PASS** |
+| `policy_swap_greedy_random` | no | 24 → 24 | 85.4% / 71.6% / +35.4% | 85.4% / 71.6% / +35.4% | 48 | **FAIL** |
+
+The top-up is a **one-shot, single-champion, independently seeded extension** with a pre-registered ambiguous band
+(`ci_low` in [0.42, 0.54]) and target (96 pairs); it never relaxes the 0.54 confirmation threshold, never adds a second
+extension, and is **not** a formal group-sequential / alpha-spending procedure (naive CI coverage after optional
+stopping can be biased). FPR non-inflation is therefore verified empirically on the regression / ablation / control
+benchmarks (see `docs/NEXT_STEPS.md` and `docs/EXTERNAL_PROTOCOL.md`).
+
+## 4. Honest Boundaries (real-engine integration, v5.1)
 
 - **No balance-patch API in the engine's public Python surface**: essence-wars 0.12.0 exposes deck choices,
   `game_mode` and built-in bots, but no deck/card editing or patch hook (`PyGame(deck1, deck2, game_mode)`,
@@ -155,6 +180,11 @@ These three verdicts are reported as measured; none is tuned or asserted:
 - **Build space is small and degenerate for search**: 12 builds of size 1. `SubprocessSimPool`/MAP-Elites/PSRO are
   exercised end-to-end, but QD/PSRO search has little room (sampling with replacement over 12 decks); treat gate
   metrics here as integration evidence, not as a statistically calibrated balance-patch benchmark.
+- **Top-up is a power remedy, not a formal sequential correction**: Direction E extends the cross-version Hold-out
+  (24/32 → 96 pairs) only when the initial CI low lands in [0.42, 0.54] with all causal/exploitability conditions met.
+  It does not apply group-sequential / alpha-spending boundaries, so nominal post-stopping CI coverage can be biased;
+  the top-up pool is deterministic for a fixed seed and FPR impact is verified on the regression/ablation benchmarks.
+  C++ uses a fixed initial 24 pairs while Python uses 24 pairs (32 when `pop_size>=28`); both extend to the same target.
 - **Catalog `axes` are adapter-side calibration descriptors** (static table embedded in the adapter, computed over
   12 fixed seeds × 11 opponents × 2 seats = 264 games/deck, mirror games excluded). They are reproduced by
   `--calibrate` and checked for exact equality; they are NOT engine-provided metadata.

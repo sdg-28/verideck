@@ -80,6 +80,8 @@ node sdk/node/verideck_sdk.mjs --demo          # verbose demo server with intent
 
 `--self-test` spawns `--demo` over real stdio JSON-Lines and verifies: `info` handshake (`protocol_version`/`catalog`/`axes`), 64-bit `seed_str` BigInt precision above 2^53, strict determinism, replay witness, ordered `simulate_batch` parity with single `simulate`, structured unknown-op error, `quit` exit code 0, stdout isolation (noisy `console.log` lands on `stderr`), plus 4 negative validation cases (`fast_otk`, `infinite_loop`, `replay_log`, `winner`). As with the Python SDK, `MatchResult` validation rejects non-boolean flags, non-string `replay_log` elements, and out-of-range `winner`.
 
+> **v5.1.0**: `validateMatchResult` is now a named export of `sdk/node/verideck_sdk.mjs`, so custom Node servers can reuse the SDK's strict result validation directly (`import { validateMatchResult } from "../../sdk/node/verideck_sdk.mjs"`). The reference template `examples/sdk_templates/node_stdio_server.mjs` does exactly that (still zero npm dependencies) and passes `verideck doctor`.
+
 > **Upgrade note (v4.1.0 → v4.2.0 strict validation)**: v4.1.0 silently coerced non-boolean `fast_otk`/`infinite_loop` flags and non-string `replay_log` elements; v4.2.0 rejects them with `ValueError` (Python) / a structured `{"error": ...}` frame (Node). Simulators that emitted schema-compliant values are unaffected; update any adapter that relied on coercion.
 
 ---
@@ -91,6 +93,16 @@ Ready-to-compile zero-dependency templates implementing `verideck.sim.v1` ([JSON
 - **Unity / .NET C#**: `examples/sdk_templates/UnityHeadlessServer.cs`
 - **Go (stdlib)**: `examples/sdk_templates/go_stdio_server.go`
 - **Rust (zero-crate)**: `examples/sdk_templates/rust_stdio_server.rs`
+- **Node.js ES module**: `examples/sdk_templates/node_stdio_server.mjs` (reuses `validateMatchResult` from the Node SDK)
+
+Static template ↔ schema consistency check (no `dotnet`/`go`/`rustc` needed; v5.1.0):
+
+```bash
+python python/sim_protocol.py --check-templates        # 4 templates must each contain the schema-required verideck.sim.v1 tokens
+python python/verideck_cli.py doctor --cmd "node examples/sdk_templates/node_stdio_server.mjs --demo"
+```
+
+The **required** `--check-templates` tokens are derived from `docs/schemas/verideck.sim.v1.schema.json` (`$defs`), so C#/Go/Rust/Node templates cannot silently drop a required protocol field; the check runs in `sim_protocol.py --self-test` and in CI. The optional-token subset is a curated in-production list (hand-maintained, not exhaustive): schema optional properties not enforced on every template (`axis_names`, `seed_str`, `record_replay` — the Rust template omits `record_replay`) are reported verbatim under `optional_not_enforced`. The C#/Go/Rust templates are still **not compiled** on this machine (no `dotnet`/`go`/`rustc` installed) — the static check is not a substitute for compiling them in an environment that has those toolchains.
 
 ---
 

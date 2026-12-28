@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.0.0 Historical Balance Patch Replay Benchmark (`verideck.sim.v1`).
+VeriDeck v5.1.0 Historical Balance Patch Replay Benchmark (`verideck.sim.v1`).
 
 Models 6 competitive CCG / auto-battler balance scenarios as a completely symmetric,
 deterministic multi-round board combat simulator (16 named cards, 5-card decks, mana curve,
@@ -59,7 +59,7 @@ import external_auto_balance as eab  # noqa: E402
 import external_sim_bridge as esb  # noqa: E402
 import sim_protocol as sp_doc  # noqa: E402
 
-BENCH_VERSION = "5.0.0"
+BENCH_VERSION = "5.1.0"
 PROTOCOL_VERSION = "verideck.sim.v1"
 
 # 16 balanced cards with tightly equalized post-nerf baseline power across 4 archetypes.
@@ -350,7 +350,7 @@ def _resolve_report_path(smoke: bool, accepted: bool, report_out: Optional[str])
     """Resolve the Markdown report path; smoke/failed runs can NEVER overwrite the canonical report."""
     canonical = (REPO_ROOT / "benchmarks" / "HISTORICAL_PATCH_REPLAY_REPORT.md").resolve()
     if report_out:
-        report_path = Path(report_out)
+        report_path = Path(report_out).expanduser()
         if not report_path.is_absolute():
             report_path = REPO_ROOT / report_path
     elif smoke:
@@ -385,7 +385,12 @@ def _run_self_test() -> int:
     assert _resolve_report_path(True, True, str(canonical)) != canonical, "explicit --report-out must not bypass smoke guard"
     assert _resolve_report_path(False, False, str(canonical)) != canonical, "explicit --report-out must not bypass failed guard"
     assert _resolve_report_path(False, True, None) == canonical, "passing full run must target canonical report"
-    print(f"[PASS] historical_patch_replay self-test (v{BENCH_VERSION}) | 12/12 protocol doctor checks PASS (0 warnings) | report_guard=5/5 PASS")
+    # v5.1.0: --report-out expands ~ (home-relative paths never resolve under REPO_ROOT)
+    tilde_out = "~/verideck_hist_replay_selftest.md"
+    tilde_resolved = _resolve_report_path(True, True, tilde_out)
+    assert tilde_resolved == (Path.home() / "verideck_hist_replay_selftest.md").resolve(), "--report-out must expand ~ to home"
+    assert "~" not in str(tilde_resolved), "expanded --report-out must not retain a literal ~"
+    print(f"[PASS] historical_patch_replay self-test (v{BENCH_VERSION}) | 12/12 protocol doctor checks PASS (0 warnings) | report_guard=7/7 PASS")
     return 0
 
 

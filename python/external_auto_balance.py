@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v5.0.0 Universal External-Engine Multi-Objective Auto-Balancer
+VeriDeck v5.1.0 Universal External-Engine Multi-Objective Auto-Balancer
 (Baseline-Cached Cross-Version Repair + Preservation-Driven RBF Surrogate ES + Rollback Guard + Pareto Frontier).
 
 Automatically tunes continuous (`float`) and discrete (`int`) numeric parameters of ANY
@@ -62,7 +62,27 @@ if str(PY_DIR) not in sys.path:
 import external_sim_bridge as esb  # noqa: E402
 import pr_comment as prc  # noqa: E402
 
-EXT_BALANCER_VERSION = "5.0.0"
+EXT_BALANCER_VERSION = "5.1.0"
+
+
+def _screening_thresholds() -> esb.GateThresholds:
+    """v5.1.0: thresholds for candidate SCREENING (Stage 1 search + Stage 2 hold-out shortlist).
+
+    Screening intentionally keeps the fast v5.0 baseline Cross-Version Hold-out (24 / 32 pairs)
+    with the Direction E Sequential Power-Aware Top-up DISABLED: top-up only fires in the
+    ambiguous CI band and would add up to 72 extra pairs per triggered candidate, perturbing the
+    ES fitness landscape and runtime relative to v5.0 without changing which candidate is reported.
+    The Stage 3 unbiased final confirmation uses the full production gate (top-up ENABLED), so a
+    confirmed candidate is judged by exactly the same gate as `verideck gate` / `--verify-patch`.
+    """
+    th = esb.GateThresholds()
+    th.enable_cross_version_topup = False
+    return th
+
+
+def _final_confirmation_thresholds() -> esb.GateThresholds:
+    """v5.1.0: full production gate thresholds (Direction E top-up ENABLED) for Stage 3 confirmation."""
+    return esb.GateThresholds()
 
 
 class RbfSurrogate:
@@ -464,7 +484,7 @@ def _evaluate_candidate(
     with esb.SubprocessSimPool(cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as sim:
         if ref_sim is not None and cached_ref_snap is not None:
             rep = esb.run_external_patch_gate(
-                ref_sim, sim, cfg=cfg, patch_label=label, cached_base=cached_ref_snap
+                ref_sim, sim, cfg=cfg, thresholds=_screening_thresholds(), patch_label=label, cached_base=cached_ref_snap
             )
             snap = rep["patched"]
             cv = rep.get("cross_version")
@@ -799,7 +819,7 @@ def run_external_auto_balance(
         if reference_cmd:
             with esb.SubprocessSimPool(broken_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as brk_sim:
                 ho_broken_rep = esb.run_external_patch_gate(
-                    b_sim, brk_sim, cfg=ho_cfg, patch_label="initial_broken", cached_base=cached_ho_base
+                    b_sim, brk_sim, cfg=ho_cfg, thresholds=_screening_thresholds(), patch_label="initial_broken", cached_base=cached_ho_base
                 )
             ho_initial_loss = compute_target_loss(
                 ho_broken_rep["patched"], target,
@@ -815,7 +835,7 @@ def run_external_auto_balance(
             c_cmd = render_cmd_tokens(cmd_template, cand["params"], specs)
             with esb.SubprocessSimPool(c_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as c_sim:
                 rep = esb.run_external_patch_gate(
-                    b_sim, c_sim, cfg=ho_cfg, patch_label=cand["label"], cached_base=cached_ho_base
+                    b_sim, c_sim, cfg=ho_cfg, thresholds=_screening_thresholds(), patch_label=cand["label"], cached_base=cached_ho_base
                 )
             ho_pat_loss = compute_target_loss(
                 rep["patched"], target,
@@ -911,7 +931,8 @@ def run_external_auto_balance(
         if reference_cmd:
             with esb.SubprocessSimPool(broken_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as brk_sim:
                 final_broken_rep = esb.run_external_patch_gate(
-                    b_sim, brk_sim, cfg=final_cfg, patch_label="initial_broken", cached_base=cached_final_base
+                    b_sim, brk_sim, cfg=final_cfg, thresholds=_final_confirmation_thresholds(),
+                    patch_label="initial_broken", cached_base=cached_final_base
                 )
             final_initial_loss = compute_target_loss(
                 final_broken_rep["patched"], target,
@@ -922,7 +943,8 @@ def run_external_auto_balance(
             final_initial_loss = compute_target_loss(cached_final_base, target)
         with esb.SubprocessSimPool(champ_cmd, num_workers=workers, rpc_timeout_sec=rpc_timeout) as c_sim:
             final_rep = esb.run_external_patch_gate(
-                b_sim, c_sim, cfg=final_cfg, patch_label=best_champ["label"], cached_base=cached_final_base
+                b_sim, c_sim, cfg=final_cfg, thresholds=_final_confirmation_thresholds(),
+                patch_label=best_champ["label"], cached_base=cached_final_base
             )
 
     final_pat_loss = compute_target_loss(

@@ -67,6 +67,9 @@ jobs:
           python python/external_auto_balance.py --self-test --workers 2
           python python/verideck_cli.py version
           python python/sim_protocol.py --self-test
+          python python/sim_protocol.py --check-templates
+          python python/test_cross_version_topup.py
+          python python/verideck_cli.py doctor --cmd "node examples/sdk_templates/node_stdio_server.mjs --demo"
           python sdk/python/verideck_sdk.py --self-test
           node sdk/node/verideck_sdk.mjs --self-test
           python python/sim_protocol.py --cmd "node sdk/node/verideck_sdk.mjs --demo"
