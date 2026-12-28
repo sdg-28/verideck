@@ -1,4 +1,4 @@
-# VeriDeck v4.1.0 — Automated Balance Regression Testing for Competitive Games
+# VeriDeck v4.2.0 — Automated Balance Regression Testing for Competitive Games
 
 **面向对抗类游戏的自动化平衡回归测试基础设施（C++20 + Python）：在 CI 阶段通过多样化策略搜索（MAP-Elites）与红队反制（Best-Response PSRO）主动发现失衡组合、录制可复现反例见证并阻止失衡补丁合并。**
 
@@ -90,9 +90,13 @@
    - **冻结外部模拟器协议 (`verideck.sim.v1`) 与协议诊断器 (`python/sim_protocol.py` / `verideck doctor`)**：发布正式 JSON Schema `docs/schemas/verideck.sim.v1.schema.json`，全语言模板（C++20 / Node.js / Go / Rust / Unity C# / Python LoCM）显式宣告 `protocol_version`，自动校验握手版本协商、确定性、回放见证、吞吐与超时/崩溃诊断（内置 4 类对抗性故障负测），并修复 `SubprocessSimAdapter` 对 `ax0`/`ax1` 与 `axes` 双口径行为特征的兼容。
    - **决策优先型工作台与 JS 语法门禁 (`python/workbench.py` & `python/workbench_generator.py`)**：顶部新增 `00 / Designer Decision Brief` 直接给出失败原因、肇事构筑、可重放种子、推荐最小改动修复与搜索预算下界声明，补齐 `failure_witness` 全量回放兜底；并在自我对抗审查中发现并修复历史遗留的多处嵌入 JS `\n` 换行语法错误，现已将 `node --check` 纳入双工作台 `--self-test` 永久防回退。
 18. **v4.1.0 开箱即用双语言外部 SDK + 历史补丁回放概念验证 + 四模型交叉安全加固**：
-   - **开箱即用 Python & Node.js 外部模拟器 SDK (`sdk/python/verideck_sdk.py`, `sdk/node/verideck_sdk.mjs`, `docs/SDK_QUICKSTART.md`)**：零第三方依赖接入 `verideck.sim.v1`（同步扩展 `verideck.sim.v1.schema.json` 支持 `seed_str` 与 `simulate_batch`）。Python SDK 在 OS 文件描述符层（`os.dup(1)+os.dup2(2,1)`）隔离第三方/C 扩展 stdout 噪声；Node.js SDK 劫持 `process.stdout.write` 并以 64-bit `BigInt` 无损解析 `seed_str`/`seed`；经 `verideck doctor` 实测 Python `5,622 m/s` / Node.js `3,913 m/s`、`0` 警告。
-   - **历史经典平衡补丁回放基准 (`benchmarks/run_historical_patch_replay.py`, `examples/historical_patches/patch_manifest.json`)**：基于严格对称 `30/30` HP 同步结算 16 卡代理战斗模拟器复现 6 个公开历史补丁（5 类失衡回归 + 1 个良性对照），未修改默认 `run_external_adaptive_gate` 实测 **Recall `5/5 (100.0%)` `[56.6%, 100.0%]`、FPR `0/1 (0.0%)` `[0.0%, 79.3%]`、100% 预算与可重放见证**；Part 2 真实 `external_auto_balance` 对 `H1`（`hp_gain_per_dr 1.0 -> 0.1991`, `Loss 2.45 -> 0.27`, `Pres 0.705`）与 `H4`（`death_spawns 3 -> 0`, `Loss 1.46 -> 0.17`, `Pres 0.450`）独立收敛至与官方补丁一致的削弱方向且 `Gate=PASS`（报告明示对称代理概念验证与单对照功效边界）。
+   - **开箱即用 Python & Node.js 外部模拟器 SDK (`sdk/python/verideck_sdk.py`, `sdk/node/verideck_sdk.mjs`, `docs/SDK_QUICKSTART.md`)**：零第三方依赖接入 `verideck.sim.v1`（同步扩展 `verideck.sim.v1.schema.json` 支持 `seed_str` 与 `simulate_batch`）。Python SDK 在 OS 文件描述符层（`os.dup(1)+os.dup2(2,1)`）隔离第三方/C 扩展 stdout 噪声；Node.js SDK 劫持 `process.stdout.write` 并以 64-bit `BigInt` 无损解析 `seed_str`/`seed`；经 `verideck doctor` 实测（v4.1.0 首发实测值）Python `5,622 m/s` / Node.js `3,913 m/s`、`0` 警告；v4.2.0 已为 Node SDK 补齐同等 `--self-test` 零警告门禁与 CI 断言。
+   - **历史经典平衡补丁回放基准 (`benchmarks/run_historical_patch_replay.py`, `examples/historical_patches/patch_manifest.json`)**：基于严格对称 `30/30` HP 同步结算 16 卡代理战斗模拟器复现 6 个历史平衡场景（4 个锚定公开补丁/裁决的抽象代理 `H1`/`H2`/`H3`/`H5` + 1 个说明性合成代理 `H4` + 1 个良性对照 `H6`，详见 `patch_manifest.json` 的 `provenance`），未修改默认 `run_external_adaptive_gate` 实测 **Recall `5/5 (100.0%)` `[56.6%, 100.0%]`、FPR `0/1 (0.0%)` `[0.0%, 79.3%]`、100% 预算与可重放见证**；Part 2 真实 `external_auto_balance` 对 `H1`（`hp_gain_per_dr 1.0 -> 0.1991`, `Loss 2.45 -> 0.27`, `Pres 0.705`）与 `H4`（`death_spawns 3 -> 0`, `Loss 1.46 -> 0.17`, `Pres 0.450`）独立收敛至与官方补丁一致的削弱方向且 `Gate=PASS`（报告明示对称代理概念验证与单对照功效边界）。
    - **Workbench Panel 06 与四模型独立交叉安全加固**：`python/workbench.py` 新增 Panel 06（`verideck.project.json` 白名单运行器），并经 Antigravity-Gemini、Codex、Gemini-Web `Neon` 与豆包工作模式四路独立审查完成全栈加固——`urlsplit` 严格 Host/Origin 主机端口校验（含非法端口 `ValueError -> 403`）、POST `application/json` 强校验、拒绝 `chunked`、重计算路由 `Semaphore(2)` 并发 `429` 限流、404 路径回归测试、`cpp/src/c_api.cpp` 全边界 `catch (...)` 与 `cpp/src/patch.cpp` 缓存卡 ID 整数/范围校验。
+19. **v4.2.0 双语言 SDK 自测对齐 + 历史回放报告隔离与事实边界修正（SemVer MINOR）**：
+   - **Node.js SDK `--self-test` 零 Python 依赖自测入口 (`sdk/node/verideck_sdk.mjs`)**：独立拉起 `--demo` 走真实 stdio JSON-Lines，覆盖 `info` 握手、>2^53 64-bit `seed_str` BigInt 精度证明、严格确定性、`record_replay` 见证、`simulate_batch` 与单局逐位一致、未知 op 结构化错误、`quit` 优雅退出码 0、`console.log` 噪声不污染 stdout，以及 4 项非法输出负测（`fast_otk`/`infinite_loop`/`replay_log`/`winner`）；Python SDK `--self-test` 同步补齐 9 项进程内负测，两端 `MatchResult` 均拒绝非 `bool` 标志与非 `str` 的 `replay_log` 元素，CI 新增 `node sdk/node/verideck_sdk.mjs --self-test` 步骤。
+   - **历史补丁回放 `--smoke` 不再覆盖正式报告 (`benchmarks/run_historical_patch_replay.py`)**：修复 `--smoke`/失败运行无条件覆写 `benchmarks/HISTORICAL_PATCH_REPLAY_REPORT.md` 的缺陷——正式报告仅在**全量运行且全部验收通过**时写入（含 H1+H4 两行；即使显式 `--report-out` 指向正式报告也会被强制重定向），`--smoke` 写到 `build/ci_historical_replay_smoke.md` 并显式标注 `PARTIAL SMOKE RUN`，失败运行写到 `build/ci_historical_replay_FAILED.md`；回放服务端补齐 `simulate_batch` RPC，并在 `examples/historical_patches/patch_manifest.json` 如实标注 `provenance`（H4 `Night Spawner` 为无单一可查证真实补丁的说明性代理，H5 为受 2019 Oko 禁用启发的抽象代理且真实 Elk 为 3/3，H1/H2/H3 附公开补丁版本/日期出处）。
+   - **全仓版本对齐 `4.2.0` 与升级注意**：`CMakeLists.txt`、`pyproject.toml`、`action.yml`、C++ `c_api`/`patch`/`main`/单测、Python 全部脚本、双语言 SDK 与 4 个多语言模板头注统一升至 `4.2.0`；**发布说明**——`MatchResult` 收紧校验（v4.1.0 对非 `bool` 标志和非 `str` `replay_log` 元素静默强转/放行，v4.2.0 起两端明确拒绝并返回错误），仅影响依赖旧强转口径的非合规适配层；7/7 CTest、Python/Node SDK 自测、`verideck doctor`、双工作台自测、全量历史补丁回放（`H1+H4` 双对齐）与 CI 模板全绿。
 
 ## 快速开始
 
@@ -130,6 +134,10 @@ python benchmarks/run_gate_ablation_bench.py --seeds 5 --workers 4
 python benchmarks/run_live_combat_drill.py --workers 4
 python python/workbench.py --port 8765
 python python/workbench_generator.py --self-test --out workbench_demo.html
+python sdk/python/verideck_sdk.py --self-test
+node sdk/node/verideck_sdk.mjs --self-test
+python benchmarks/run_historical_patch_replay.py --self-test
+python benchmarks/run_historical_patch_replay.py --workers 2   # full run -> canonical H1+H4 report (written only if acceptance passes); --smoke -> build/ only
 python benchmarks/run_search_algo_bench.py --trials 25 --budget 640
 python benchmarks/run_real_dataset_bench.py
 ```

@@ -1,14 +1,15 @@
 {
   "schema_version": "verideck.historical_replay.v1",
-  "scope_note": "Faithful stylized mechanical reproductions of 6 documented competitive CCG/auto-battler balance patches (5 historical regressions + 1 benign buff control). These are NOT proprietary commercial game binaries.",
+  "scope_note": "Stylized symmetric-combat proxy reproductions of competitive CCG/auto-battler balance scenarios (5 regression-class cases + 1 benign control). Grounding: H1 (Undertaker, 2015), H2 (Patches, 2018), H3 (Warsong Commander, 2015) and H5 (inspired by the 2019 Oko, Thief of Crowns Standard ban) are anchored to documented public patches/rulings with intentionally abstracted statlines; H4 (Night Spawner) is an illustrative composite token-spawn proxy with NO verified single real-world published patch; H6 (Stone Golem) is a benign control. These are NOT proprietary commercial game binaries.",
   "cases": [
     {
       "id": "H1_undertaker_snowball",
       "title": "Undertaker Deathrattle Snowball (2014 -> 2015 Official Nerf)",
       "archetype": "early_snowball_synergy",
+      "provenance": "documented_historical_proxy",
       "expected_forward_gate": "FAIL",
-      "pre_nerf_summary": "1-cost 1/2 Undertaker gains +1/+1 whenever a friendly Deathrattle unit is played.",
-      "post_nerf_summary": "Official nerf changed trigger to +1/+0 (hp_gain_per_dr: 1.0 -> 0.0).",
+      "pre_nerf_summary": "1-cost Undertaker gains +1/+1 whenever a friendly Deathrattle unit is summoned (proxy stats).",
+      "post_nerf_summary": "Official patch notes 2.1.0.7628 (published 2015-01-29 UTC) changed the trigger to +1 Attack only (+1/+0; hp_gain_per_dr: 1.0 -> 0.0).",
       "reverse_tunable_param": {
         "name": "hp_gain_per_dr",
         "type": "float",
@@ -21,27 +22,30 @@
     },
     {
       "id": "H2_patches_free_charge",
-      "title": "Patches Free Deck Summon + Charge (2016 -> 2018 Official Nerf)",
+      "title": "Patches Free Deck Summon + Charge (2016 Release -> 2018 Official Nerf)",
       "archetype": "zero_cost_deck_thinning_tempo",
+      "provenance": "documented_historical_proxy",
       "expected_forward_gate": "FAIL",
-      "pre_nerf_summary": "Playing any Pirate pulls Patches (1/1 with Charge) free from deck on Turn 1.",
-      "post_nerf_summary": "Official nerf removed Charge from Patches."
+      "pre_nerf_summary": "Playing any Pirate pulls Patches (with Charge) free from deck on Turn 1 (proxy stats).",
+      "post_nerf_summary": "Official patch 10.2 (announced 2018-01-29 UTC; live 2018-02-06) removed Charge from Patches."
     },
     {
       "id": "H3_warsong_patron_combo",
       "title": "Warsong Charge Aura + Grim Patron Flood Combo (2015 Official Rework)",
       "archetype": "multi_piece_charge_combo",
+      "provenance": "documented_historical_proxy",
       "expected_forward_gate": "FAIL",
-      "pre_nerf_summary": "Warsong Commander grants Charge to newly spawned <=3 ATK Patrons triggered by Whirlwind.",
-      "post_nerf_summary": "Official rework removed Charge grant aura from Warsong Commander."
+      "pre_nerf_summary": "Warsong Commander grants Charge to newly spawned <=3 ATK Patrons triggered by Whirlwind (proxy stats).",
+      "post_nerf_summary": "Official patch notes 3.2.0.10604 (published 2015-10-20 UTC) reworked Warsong Commander: removed the <=3 ATK Charge-grant aura (replaced with +1 Attack to Charge minions)."
     },
     {
       "id": "H4_spawner_death_snowball",
-      "title": "Night Spawner Death-Spawn Snowball (Auto-Battler/Arena Official Nerf)",
+      "title": "Night Spawner Death-Spawn Snowball (Illustrative Composite Proxy — No Verified Single Published Patch)",
       "archetype": "token_spawn_snowball",
+      "provenance": "illustrative_composite_proxy",
       "expected_forward_gate": "FAIL",
-      "pre_nerf_summary": "Night Spawner summons periodic tokens and spawns 3 extra tokens on death.",
-      "post_nerf_summary": "Official nerf reduced death-spawn count (death_spawns: 3 -> 0/1).",
+      "pre_nerf_summary": "Proxy token engine: Night Spawner summons periodic tokens and spawns 3 extra tokens on death.",
+      "post_nerf_summary": "Proxy nerf reduces death-spawn count (death_spawns: 3 -> 0/1). Not tied to a verifiable real card or single published patch (public search found no 'Night Spawner' card/patch); treated strictly as a stylized regression scenario.",
       "reverse_tunable_param": {
         "name": "death_spawns",
         "type": "int",
@@ -54,16 +58,18 @@
     },
     {
       "id": "H5_oko_repeatable_neutralize",
-      "title": "Crown Trickster Repeatable 3/3 Transform Engine (2019 Official Ban/Nerf)",
+      "title": "Crown Trickster Repeatable Neutralize (Stylized Proxy Inspired by 2019 Oko, Thief of Crowns Standard Ban)",
       "archetype": "repeatable_value_neutralizer",
+      "provenance": "documented_historical_inspired_proxy",
       "expected_forward_gate": "FAIL",
-      "pre_nerf_summary": "3-cost Crown Trickster neutralizes strongest enemy unit into a weak 1.2/1.6 Elk and summons an Elk Food token every round from Round 2.",
-      "post_nerf_summary": "Post-nerf restricts Crown Trickster to a mild -0.5 ATK debuff starting Round 5 every 3rd round (no free Elk token)."
+      "pre_nerf_summary": "3-cost proxy Crown Trickster neutralizes the strongest enemy unit into a weak 1.2/1.6 Elk-proxy and summons a token every round from Round 2 (real Oko, Thief of Crowns is a 3-mana planeswalker whose +1 creates a 3/3 Elk; statlines here are abstracted).",
+      "post_nerf_summary": "Proxy post-state restricts Crown Trickster to a mild -0.5 ATK debuff starting Round 5 every 3rd round (no free token). The real-world official event was a Standard ban (2019-11-18 B&R announcement), not a numeric stat nerf."
     },
     {
       "id": "H6_benign_underplayed_buff",
       "title": "Stone Golem Mild +1 HP Underplayed Buff (Benign Control)",
       "archetype": "benign_control",
+      "provenance": "benign_control",
       "expected_forward_gate": "PASS",
       "pre_nerf_summary": "4-cost Stone Golem buffed mildly by +0.20 HP (2.5/2.9 -> 2.5/3.1) without breaking meta equilibrium.",
       "post_nerf_summary": "Baseline 4-cost 2.5/2.9 Stone Golem."

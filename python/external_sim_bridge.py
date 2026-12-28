@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.1.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
+VeriDeck v4.2.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,7 +36,7 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "4.1.0"
+BRIDGE_VERSION = "4.2.0"
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 
 
@@ -1345,7 +1345,7 @@ def save_gate_report(report: Dict[str, Any], out_path: str) -> None:
 
 
 class SubprocessSimAdapter(ExternalGameAdapter):
-    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v4.1.0).
+    """Cross-language persistent JSON-Lines stdin/stdout simulator bridge (v4.2.0).
 
     Lets any external headless combat binary (Unity/C#, Unreal/C++, Rust, Go,
     Java, Node, or standalone Python server) plug into VeriDeck's MAP-Elites +

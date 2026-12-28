@@ -32,6 +32,19 @@ if __name__ == "__main__":
     MyBattleServer().serve_stdio()
 ```
 
+Built-in checks (no third-party dependencies):
+
+```bash
+python sdk/python/verideck_sdk.py --self-test
+python sdk/python/verideck_sdk.py --demo        # verbose demo server with intentional print() noise
+```
+
+`--self-test` runs 9 in-process negative validation cases (invalid `winner`/`turns`/`fast_otk`/`replay_log`/catalog fields must raise `ValueError`) and then drives the demo server through the full `verideck.sim.v1` doctor (handshake, determinism, replay witness, throughput, graceful quit) with a **zero-warning** gate.
+
+`MatchResult` wire validation is strict: `winner` must be an `int` in `{-1, 0, 1}` (bool rejected), `turns` an `int >= 1`, `fast_otk`/`infinite_loop` must be `bool`, and `replay_log` must be a `list[str]`.
+
+> **Upgrade note (v4.1.0 → v4.2.0 strict validation)**: v4.1.0 silently coerced non-boolean flags and non-string `replay_log` elements; v4.2.0 raises `ValueError`. Simulators that emitted schema-compliant values are unaffected; update any adapter that relied on coercion (the same change applies to the Node.js SDK below).
+
 ---
 
 ## 2. Node.js ES-Module SDK (`sdk/node/verideck_sdk.mjs`)
@@ -57,6 +70,17 @@ serveVeriDeck({
   },
 });
 ```
+
+Built-in checks (zero Python dependency, pure Node.js >= 18):
+
+```bash
+node sdk/node/verideck_sdk.mjs --self-test
+node sdk/node/verideck_sdk.mjs --demo          # verbose demo server with intentional console.log noise
+```
+
+`--self-test` spawns `--demo` over real stdio JSON-Lines and verifies: `info` handshake (`protocol_version`/`catalog`/`axes`), 64-bit `seed_str` BigInt precision above 2^53, strict determinism, replay witness, ordered `simulate_batch` parity with single `simulate`, structured unknown-op error, `quit` exit code 0, stdout isolation (noisy `console.log` lands on `stderr`), plus 4 negative validation cases (`fast_otk`, `infinite_loop`, `replay_log`, `winner`). As with the Python SDK, `MatchResult` validation rejects non-boolean flags, non-string `replay_log` elements, and out-of-range `winner`.
+
+> **Upgrade note (v4.1.0 → v4.2.0 strict validation)**: v4.1.0 silently coerced non-boolean `fast_otk`/`infinite_loop` flags and non-string `replay_log` elements; v4.2.0 rejects them with `ValueError` (Python) / a structured `{"error": ...}` frame (Node). Simulators that emitted schema-compliant values are unaffected; update any adapter that relied on coercion.
 
 ---
 

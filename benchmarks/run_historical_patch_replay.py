@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.1.0 Historical Balance Patch Replay Benchmark (`verideck.sim.v1`).
+VeriDeck v4.2.0 Historical Balance Patch Replay Benchmark (`verideck.sim.v1`).
 
-Faithfully models 6 documented competitive CCG / auto-battler balance patches as a
-completely symmetric, deterministic multi-round board combat simulator (16 named cards,
-5-card decks, mana curve, board trading, Deathrattles, Pirates, Patron spawns, and
-repeatable transform triggers — zero seat-skew shortcuts, zero label peeking):
+Models 6 competitive CCG / auto-battler balance scenarios as a completely symmetric,
+deterministic multi-round board combat simulator (16 named cards, 5-card decks, mana curve,
+board trading, Deathrattles, Pirates, Patron spawns, and repeatable transform triggers —
+zero seat-skew shortcuts, zero label peeking). Grounding: `H1`/`H2`/`H3`/`H5` are anchored to
+documented public patches/rulings with abstracted statlines, `H4` is an illustrative composite
+token-spawn proxy with no verified single real-world patch, and `H6` is a benign control:
 
   Part 1 — Forward Historical Regression Gate (Post-Nerf Baseline -> Pre-Nerf Regression):
     Runs VeriDeck's unmodified `run_external_adaptive_gate` (`fast_ci -> thorough`,
@@ -17,17 +19,25 @@ repeatable transform triggers — zero seat-skew shortcuts, zero label peeking):
   Part 2 — Reverse Autonomous Nerf Alignment (Broken Pre-Nerf -> Preservation Auto-Balancer):
     Feeds the broken pre-nerf simulators for `H1_undertaker_snowball` (`--hp-gain-per-dr`)
     and `H4_spawner_death_snowball` (`--death-spawns`) into `external_auto_balance` with
-    `DesignerTarget(min_preservation_score=0.45)` + `DesignerPolicy` and verifies whether
-    VeriDeck autonomously discovers a nerf aligned with the real official developer patch.
+    `DesignerTarget(max_param_delta_frac=1.0, min_preservation_score=0.40, preservation_weight=0.25)`
+    + `DesignerPolicy` and verifies whether VeriDeck autonomously discovers a nerf aligned with
+    the documented official patch direction (`H1`) / the stylized proxy nerf direction (`H4`).
 
 Scope Caveat:
-  These rules are faithful stylized mechanical reproductions of published historical patches,
-  NOT proprietary commercial game binaries.
+  These rules are stylized mechanical reproductions/abstract proxies of documented historical
+  patches or illustrative scenarios, NOT proprietary commercial game binaries.
+
+Report output:
+  Full runs write the canonical `benchmarks/HISTORICAL_PATCH_REPLAY_REPORT.md` only when all
+  acceptance criteria pass (failed runs go to `build/ci_historical_replay_FAILED.md`).
+  `--smoke` runs are PARTIAL (Part 2 covers H1 only) and write to `build/ci_historical_replay_smoke.md`,
+  never overwriting the canonical report.
 
 Usage:
   python benchmarks/run_historical_patch_replay.py --self-test
   python benchmarks/run_historical_patch_replay.py --workers 4
   python benchmarks/run_historical_patch_replay.py --smoke --workers 2
+  python benchmarks/run_historical_patch_replay.py --workers 2 --report-out build/custom_report.md
 """
 from __future__ import annotations
 
@@ -49,7 +59,7 @@ import external_auto_balance as eab  # noqa: E402
 import external_sim_bridge as esb  # noqa: E402
 import sim_protocol as sp_doc  # noqa: E402
 
-BENCH_VERSION = "4.1.0"
+BENCH_VERSION = "4.2.0"
 PROTOCOL_VERSION = "verideck.sim.v1"
 
 # 16 balanced cards with tightly equalized post-nerf baseline power across 4 archetypes.
@@ -296,6 +306,20 @@ def _serve_stdio(case: str, version: str, hp_gain_per_dr: Optional[float], death
         "axis_names": ["Archetype_Role", "Mana_Curve"],
         "catalog": catalog,
     }
+
+    def _sim_one(req_obj: Dict[str, Any]) -> Dict[str, Any]:
+        seed_val = int(req_obj["seed_str"]) if "seed_str" in req_obj and req_obj["seed_str"] is not None else int(req_obj["seed"])
+        b0 = [int(i) for i in req_obj["build_p0"]]
+        b1 = [int(i) for i in req_obj["build_p1"]]
+        if any(i < 0 or i >= len(HIST_CARDS) for i in b0 + b1):
+            raise ValueError("build contains out-of-range card index")
+        return simulate_historical_match(
+            b0, b1, seed_val,
+            case=case, version=version,
+            hp_gain_per_dr=hp_gain_per_dr, death_spawns=death_spawns,
+            record_replay=bool(req_obj.get("record_replay", False)),
+        )
+
     for raw in sys.stdin:
         line = raw.strip()
         if not line:
@@ -306,17 +330,9 @@ def _serve_stdio(case: str, version: str, hp_gain_per_dr: Optional[float], death
             if op == "info":
                 resp: Dict[str, Any] = info_payload
             elif op == "simulate":
-                seed_val = int(req["seed_str"]) if "seed_str" in req and req["seed_str"] is not None else int(req["seed"])
-                b0 = [int(i) for i in req["build_p0"]]
-                b1 = [int(i) for i in req["build_p1"]]
-                if any(i < 0 or i >= len(HIST_CARDS) for i in b0 + b1):
-                    raise ValueError("build contains out-of-range card index")
-                resp = simulate_historical_match(
-                    b0, b1, seed_val,
-                    case=case, version=version,
-                    hp_gain_per_dr=hp_gain_per_dr, death_spawns=death_spawns,
-                    record_replay=bool(req.get("record_replay", False)),
-                )
+                resp = _sim_one(req)
+            elif op == "simulate_batch":
+                resp = {"results": [_sim_one(m) for m in req.get("matches", [])]}
             elif op == "quit":
                 sys.stdout.write(json.dumps({"ok": True}) + "\n")
                 sys.stdout.flush()
@@ -330,6 +346,30 @@ def _serve_stdio(case: str, version: str, hp_gain_per_dr: Optional[float], death
     return 0
 
 
+def _resolve_report_path(smoke: bool, accepted: bool, report_out: Optional[str]) -> Path:
+    """Resolve the Markdown report path; smoke/failed runs can NEVER overwrite the canonical report."""
+    canonical = (REPO_ROOT / "benchmarks" / "HISTORICAL_PATCH_REPLAY_REPORT.md").resolve()
+    if report_out:
+        report_path = Path(report_out)
+        if not report_path.is_absolute():
+            report_path = REPO_ROOT / report_path
+    elif smoke:
+        report_path = REPO_ROOT / "build" / "ci_historical_replay_smoke.md"
+    elif accepted:
+        report_path = canonical
+    else:
+        report_path = REPO_ROOT / "build" / "ci_historical_replay_FAILED.md"
+    report_path = report_path.resolve()
+    if report_path == canonical and (smoke or not accepted):
+        fallback = REPO_ROOT / "build" / ("ci_historical_replay_smoke.md" if smoke else "ci_historical_replay_FAILED.md")
+        print(
+            f"[HistReplay v{BENCH_VERSION}] WARN: refusing to overwrite canonical report for "
+            f"smoke/failed run; writing to {fallback}"
+        )
+        report_path = fallback.resolve()
+    return report_path
+
+
 def _run_self_test() -> int:
     script = str(Path(__file__).resolve())
     for cid, _exp in CASES:
@@ -338,11 +378,18 @@ def _run_self_test() -> int:
             rep = sp_doc.diagnose_simulator(cmd, bench_matches=16)
             assert rep["passed"], f"Protocol doctor failed for {cid}/{ver}: {rep}"
             assert not rep["warnings"], f"Expected 0 protocol warnings for {cid}/{ver}: {rep['warnings']}"
-    print(f"[PASS] historical_patch_replay self-test (v{BENCH_VERSION}) | 12/12 protocol doctor checks PASS (0 warnings)")
+    # Report-path isolation guards: only a passing FULL run may target the canonical report.
+    canonical = (REPO_ROOT / "benchmarks" / "HISTORICAL_PATCH_REPLAY_REPORT.md").resolve()
+    assert _resolve_report_path(True, True, None) != canonical, "smoke run must not target canonical report"
+    assert _resolve_report_path(False, False, None) != canonical, "failed run must not target canonical report"
+    assert _resolve_report_path(True, True, str(canonical)) != canonical, "explicit --report-out must not bypass smoke guard"
+    assert _resolve_report_path(False, False, str(canonical)) != canonical, "explicit --report-out must not bypass failed guard"
+    assert _resolve_report_path(False, True, None) == canonical, "passing full run must target canonical report"
+    print(f"[PASS] historical_patch_replay self-test (v{BENCH_VERSION}) | 12/12 protocol doctor checks PASS (0 warnings) | report_guard=5/5 PASS")
     return 0
 
 
-def run_benchmark(*, workers: int = 4, smoke: bool = False, seed: int = 41001) -> Dict[str, Any]:
+def run_benchmark(*, workers: int = 4, smoke: bool = False, seed: int = 41001, report_out: Optional[str] = None) -> Dict[str, Any]:
     script = str(Path(__file__).resolve())
     t_all = time.perf_counter()
 
@@ -472,17 +519,45 @@ def run_benchmark(*, workers: int = 4, smoke: bool = False, seed: int = 41001) -
 
     elapsed = round(time.perf_counter() - t_all, 2)
     fpr_ci = esb.wilson_ci_95(fp, len(ctrls))
-    report_path = REPO_ROOT / "benchmarks" / "HISTORICAL_PATCH_REPLAY_REPORT.md"
+    recall = tp / max(1, len(bugs))
+    fpr = fp / max(1, len(ctrls))
+    all_budget = bud_n == len(fwd_rows)
+    all_replayable = rep_fails == len(fails)
+    all_reverse_aligned = all(rr["direction_aligned"] for rr in rev_rows)
+    accepted = bool(
+        recall == 1.0
+        and fpr == 0.0
+        and all_budget
+        and all_replayable
+        and all_reverse_aligned
+    )
+
+    # Canonical report is only written by a passing FULL run; smoke and failed runs never clobber it
+    # (even if an explicit --report-out points at the canonical path).
+    report_path = _resolve_report_path(smoke=bool(smoke), accepted=accepted, report_out=report_out)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+
     md: List[str] = [
         f"# VeriDeck v{BENCH_VERSION} Historical Balance Patch Replay Report",
         "",
-        "> **Honest Scope & Statistical Caveat**: All 6 scenarios (`examples/historical_patches/patch_manifest.json`) are stylized symmetric-combat proxy reproductions (`30/30` HP simultaneous resolution, `verideck.sim.v1`) of documented real-world CCG / auto-battler patches — NOT proprietary commercial game binaries. With `N=5` regressions and `N=1` benign control, this suite is a **proof-of-concept** (not a low-FPR statistical guarantee; see the wide Wilson CIs below). In Part 2, `H1` searches a continuous parameter (real card deployment would discretize), and `H4` (`3 -> 0`) illustrates the preservation trade-off when a broken mechanic is fully removed.",
-        f"> **Protocol**: Unmodified `run_external_adaptive_gate` (`fast_ci -> thorough`, default `GateThresholds()`, zero threshold tuning) + real `external_auto_balance` with `DesignerTarget(max_param_delta_frac={target.max_param_delta_frac:.2f}, min_preservation_score={target.min_preservation_score:.2f})` & `DesignerPolicy`, `workers={workers}`, total elapsed `{elapsed:.2f}s`.",
+    ]
+    if smoke:
+        md.append(
+            "> **PARTIAL SMOKE RUN**: Part 1 covers all 6 cases, but Part 2 executed only "
+            "`H1_undertaker_snowball` (H4 skipped). This file is NOT the canonical full report."
+        )
+    if not accepted:
+        md.append(
+            "> **FAILED RUN (acceptance criteria not met)**: This file is a diagnostic artifact and does NOT replace the canonical report."
+        )
+    md += [
+        "> **Honest Scope & Statistical Caveat**: All 6 scenarios (`examples/historical_patches/patch_manifest.json`) are stylized symmetric-combat proxy reproductions (`30/30` HP simultaneous resolution, `verideck.sim.v1`) — NOT proprietary commercial game binaries. `H1` (Undertaker 2015), `H2` (Patches 2018), `H3` (Warsong Commander 2015) and `H5` (inspired by the 2019 Oko Standard ban) are anchored to documented public patches/rulings with abstracted statlines; `H4` (Night Spawner) is an illustrative composite token-spawn proxy with no verified single real-world patch; `H6` is a benign control. With `N=5` regression scenarios and `N=1` benign control, this suite is a **proof-of-concept** (not a low-FPR statistical guarantee; see the wide Wilson CIs below). In Part 2, `H1` searches a continuous parameter (real card deployment would discretize), and `H4` (`3 -> 0`) illustrates the preservation trade-off when a broken mechanic is fully removed.",
+        f"> **Protocol**: Unmodified `run_external_adaptive_gate` (`fast_ci -> thorough`, default `GateThresholds()`, zero threshold tuning) + real `external_auto_balance` with `DesignerTarget(max_param_delta_frac={target.max_param_delta_frac:.2f}, min_preservation_score={target.min_preservation_score:.2f}, preservation_weight={target.preservation_weight:.2f})` & `DesignerPolicy`, `workers={workers}`, total elapsed `{elapsed:.2f}s`.",
         "",
         "## 1. Forward Historical Regression Gate (Post-Nerf Baseline → Pre-Nerf Regression)",
         "",
-        f"- **Historical Regression Recall**: **`{tp}/{len(bugs)}` ({tp/max(1,len(bugs))*100:.1f}%)** | 95% Wilson CI `[{rec_ci[0]*100:.1f}%, {rec_ci[1]*100:.1f}%]`",
-        f"- **Benign Control FPR**: **`{fp}/{len(ctrls)}` ({fp/max(1,len(ctrls))*100:.1f}%)** | 95% Wilson CI `[{fpr_ci[0]*100:.1f}%, {fpr_ci[1]*100:.1f}%]` (`N=1` single control)",
+        f"- **Historical Regression Recall**: **`{tp}/{len(bugs)}` ({recall*100:.1f}%)** | 95% Wilson CI `[{rec_ci[0]*100:.1f}%, {rec_ci[1]*100:.1f}%]`",
+        f"- **Benign Control FPR**: **`{fp}/{len(ctrls)}` ({fpr*100:.1f}%)** | 95% Wilson CI `[{fpr_ci[0]*100:.1f}%, {fpr_ci[1]*100:.1f}%]` (`N={len(ctrls)}` control{'s' if len(ctrls) != 1 else ''})",
         f"- **Search Budget Coverage**: **`{bud_n}/{len(fwd_rows)}` ({bud_n/max(1,len(fwd_rows))*100:.0f}%)** | **Replayable Failure Witnesses**: **`{rep_fails}/{len(fails)}` ({(rep_fails/len(fails)*100.0) if fails else 100.0:.0f}%)**",
         "",
         "| Case | Expected | Verdict | Escalated | Cross-Ver WR (Causal Δ, z) | P0 WR | Replay Seed | Latency |",
@@ -513,11 +588,14 @@ def run_benchmark(*, workers: int = 4, smoke: bool = False, seed: int = 41001) -
 
     return {
         "version": BENCH_VERSION,
-        "recall": tp / max(1, len(bugs)),
-        "fpr": fp / max(1, len(ctrls)),
-        "all_budget": (bud_n == len(fwd_rows)),
-        "all_replayable": (rep_fails == len(fails)),
-        "all_reverse_aligned": all(rr["direction_aligned"] for rr in rev_rows),
+        "accepted": accepted,
+        "report_path": str(report_path),
+        "partial": bool(smoke),
+        "recall": recall,
+        "fpr": fpr,
+        "all_budget": all_budget,
+        "all_replayable": all_replayable,
+        "all_reverse_aligned": all_reverse_aligned,
         "forward": fwd_rows,
         "reverse": rev_rows,
     }
@@ -533,6 +611,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=41001)
     ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--report-out", default=None, help="Optional Markdown report path (defaults: canonical report for a passing full run, build/ci_historical_replay_smoke.md for --smoke, build/ci_historical_replay_FAILED.md on failure)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args(argv)
 
@@ -540,14 +619,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _serve_stdio(args.case, args.version, args.hp_gain_per_dr, args.death_spawns)
     if args.self_test:
         return _run_self_test()
-    res = run_benchmark(workers=max(1, int(args.workers)), smoke=bool(args.smoke), seed=int(args.seed))
-    if not (
-        res["recall"] == 1.0
-        and res["fpr"] == 0.0
-        and res["all_budget"]
-        and res["all_replayable"]
-        and res["all_reverse_aligned"]
-    ):
+    res = run_benchmark(
+        workers=max(1, int(args.workers)),
+        smoke=bool(args.smoke),
+        seed=int(args.seed),
+        report_out=args.report_out,
+    )
+    if not res["accepted"]:
         print("[FAIL] Historical Patch Replay acceptance criteria not met!")
         return 1
     return 0

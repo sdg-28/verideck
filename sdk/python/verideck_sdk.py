@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v4.1.0 Turnkey Python SDK for External Simulators (`verideck.sim.v1`).
+VeriDeck v4.2.0 Turnkey Python SDK for External Simulators (`verideck.sim.v1`).
 
 Zero third-party dependencies. Wrap any Python game/combat simulator in ~20 lines:
 
@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-SDK_VERSION = "4.1.0"
+SDK_VERSION = "4.2.0"
 PROTOCOL_VERSION = "verideck.sim.v1"
 
 
@@ -90,6 +90,15 @@ class CatalogItem:
 
 @dataclass
 class MatchResult:
+    """Deterministic match outcome returned by `VeriDeckServer.simulate`.
+
+    Wire contract (`verideck.sim.v1` `SimulateResponse`):
+      - `winner`: int in {-1, 0, 1} (0=P0 win, 1=P1 win, -1=draw); bool is rejected.
+      - `turns`: int >= 1; bool is rejected.
+      - `fast_otk` / `infinite_loop`: strict bool (omitted -> defaults to False on dataclass).
+      - `replay_log`: list[str] (non-string elements are rejected, not coerced).
+    """
+
     winner: int  # 0 = P0 win, 1 = P1 win, -1 = draw
     turns: int = 1
     fast_otk: bool = False
@@ -107,12 +116,16 @@ class MatchResult:
         t = int(self.turns)
         if t < 1:
             raise ValueError(f"MatchResult.turns must be >= 1, got {t!r}")
+        if not isinstance(self.fast_otk, bool) or not isinstance(self.infinite_loop, bool):
+            raise ValueError("MatchResult.fast_otk and infinite_loop must be bool")
+        if not isinstance(self.replay_log, list) or any(not isinstance(x, str) for x in self.replay_log):
+            raise ValueError("MatchResult.replay_log must be a list of str")
         return {
             "winner": w,
             "turns": t,
-            "fast_otk": bool(self.fast_otk),
-            "infinite_loop": bool(self.infinite_loop),
-            "replay_log": [str(x) for x in (self.replay_log or [])],
+            "fast_otk": self.fast_otk,
+            "infinite_loop": self.infinite_loop,
+            "replay_log": list(self.replay_log),
         }
 
 
@@ -173,6 +186,11 @@ class VeriDeckServer(ABC):
             os.dup2(sys.stderr.fileno(), 1)
             proto_out = os.fdopen(dup_fd, "w", encoding="utf-8", buffering=1)
         except Exception:
+            if dup_fd is not None:
+                try:
+                    os.close(dup_fd)
+                except OSError:
+                    pass
             dup_fd = None
             proto_out = orig_stdout
         sys.stdout = sys.stderr
@@ -292,6 +310,27 @@ class _DemoSdkServer(VeriDeckServer):
 
 
 def _run_self_test() -> int:
+    # 0) In-process wire-schema negative checks (keep Python/Node validation parity)
+    neg_cases = [
+        lambda: MatchResult(winner=2, turns=1).to_wire_dict(),
+        lambda: MatchResult(winner=0, turns=0).to_wire_dict(),
+        lambda: MatchResult(winner=0, turns=1, fast_otk=1).to_wire_dict(),  # type: ignore[arg-type]
+        lambda: MatchResult(winner=0, turns=1, infinite_loop=None).to_wire_dict(),  # type: ignore[arg-type]
+        lambda: MatchResult(winner=0, turns=1, replay_log="not-a-list").to_wire_dict(),  # type: ignore[arg-type]
+        lambda: MatchResult(winner=0, turns=1, replay_log=["ok", 7]).to_wire_dict(),  # type: ignore[list-item]
+        lambda: CatalogItem(id=-1, name="Bad").to_wire_dict(),
+        lambda: CatalogItem(id=0, name="  ").to_wire_dict(),
+        lambda: CatalogItem(id=0, name="NaN", ax0=float("nan")).to_wire_dict(),
+    ]
+    for idx, fn in enumerate(neg_cases):
+        try:
+            fn()
+        except ValueError:
+            continue
+        raise AssertionError(f"Python SDK validation negative case #{idx} was not rejected")
+    ok = MatchResult(winner=-1, turns=3, fast_otk=True, infinite_loop=False, replay_log=["R1"]).to_wire_dict()
+    assert ok == {"winner": -1, "turns": 3, "fast_otk": True, "infinite_loop": False, "replay_log": ["R1"]}
+
     repo_root = Path(__file__).resolve().parent.parent.parent
     sys.path.insert(0, str(repo_root / "python"))
     import sim_protocol as sp_doc
@@ -302,7 +341,8 @@ def _run_self_test() -> int:
     assert not rep["warnings"], f"Expected 0 protocol warnings, got: {rep['warnings']}"
     print(
         f"[PASS] Python SDK self-test (v{SDK_VERSION}, {PROTOCOL_VERSION}) | "
-        f"stdout_isolation=OK | warnings=0 | throughput={rep['checks']['throughput_probe']['matches_per_sec']} m/s"
+        f"stdout_isolation=OK | warnings=0 | validation_neg={len(neg_cases)}/{len(neg_cases)} | "
+        f"throughput={rep['checks']['throughput_probe']['matches_per_sec']} m/s"
     )
     return 0
 
