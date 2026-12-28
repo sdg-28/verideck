@@ -6,7 +6,7 @@
 | :--- | :--- |
 | 版本 | **`v5.2.0`（SemVer MINOR）**：产品里程碑 **v6.0-alpha · Trusted Delivery Layer**——① Replay Bundle `verideck.replay.v1`；② 跨平台发布回归 `scripts/verify_release.py` + `.ps1` 薄封装 + `python/check_utf8.py`；③ CI 重写 + GitHub 公开仓库与双平台 Actions；④ Power Calibration 基准；⑤ 全仓版本对齐 `5.2.0`（`cache_format_version` 保持 `4.1.0`）；无既有 API/CLI/线协议/Schema 删改 |
 | Git | 分支 `main`；基线 `e33c4959e4ef9d46072b998e545716c7f6ce78ce`（tag `v5.1.0`）；本文件随 v5.2.0 提交入库，annotated tag `v5.2.0`；工作区干净 |
-| 远端 | `origin https://github.com/sdg-28/verideck.git`（public，由 opencli browser 创建，无 README/.gitignore/LICENSE）；`main` 与既有 tags（v3.7.0…v5.1.0）已推送；旧 CI run `52250252180`（基线 v5.1.0 旧 workflow）实跑结论 **Failure（ubuntu 与 windows 两个 job 均失败）**，暴露 `analyze_report.py` `NameError` 与 pwsh 多行 `run` 不 fail-fast；v5.2.0 新 workflow 实跑结论见 §4 |
+| 远端 | `origin https://github.com/sdg-28/verideck.git`（public，由 opencli browser 创建，无 README/.gitignore/LICENSE）；`main` 与既有 tags（v3.7.0…v5.1.0）已推送；旧 CI run `52250252180`（基线 v5.1.0 旧 workflow）实跑结论 **Failure（ubuntu 与 windows 两个 job 均失败）**，暴露 `analyze_report.py` `NameError` 与 pwsh 多行 `run` 不 fail-fast；**v5.2.0 新 workflow run `52256690398`（HEAD `d166b44`）已双平台全绿 Success**，详见 §4 |
 | 引擎依赖 | 不变：`essence-wars==0.12.0` 已装本机；`python/requirements.txt` 仅 numpy/scipy（由现成 CI 的 `pip install -r` 安装）；Replay Bundle 与 Power Calibration 均为纯标准库（Power Calibration 另用 numpy，已在 requirements 内） |
 | 交接文档 | `README.md`（标题/能力矩阵 Replay 行/§7.2/§7.3/条目 22/里程碑）、`docs/HANDOVER.md`、`docs/NEXT_STEPS.md`（本文）、`docs/REPLAY_BUNDLE.md`、`docs/schemas/verideck.replay.v1.schema.json`、`docs/ESSENCE_WARS_INTEGRATION.md`（报告版本注记）、`benchmarks/POWER_CALIBRATION_REPORT.md` 均已同步 |
 
@@ -28,7 +28,7 @@
   - 临时报告：`build/replay_bundle_test/replay_report_<pid>.json`，运行前先删除旧文件；先判 `rc ∈ {0,2}` 再读报告，崩溃/缺失报告一律抛 `ReplayError`（不会误读上次陈旧报告）；子进程强制 UTF-8。
   - `witness` 源优先级统一：`cross_version.witness` 优先、`failure_witness` 回退（构建与比对同一口径，避免两者并存时误报 mismatch）。
   - `producer.version` 取源报告 `verideck_version` 或 `5.2.0`（不再硬编码里程碑字符串）；`environment.engine` 记录适配器/引擎标识，新增可选 `engine_version`（bridge `--engine-name/--engine-version`）；C++ bundle 自动读取 `build/CMakeCache.txt` 的 `CMAKE_CXX_COMPILER`/`CMAKE_CXX_COMPILER_VERSION`。
-- **接入**：`python/external_sim_bridge.py` 新增 `--replay-bundle-out`/`--engine-name`/`--engine-version`，`_attach_replay_bundle` 在 report 上挂轻量 `replay` 块（schema、`bundle_digest`、commands、seed、environment、thresholds、witness seed、replay_command）；**不改动任何统计/门禁函数或数值**；bundle 在挂载前构建，故 `source_report.sha256` 对应不含 `replay` 块的报告。`python/analyze_report.py` 渲染 `06 / Replay Bundle` HTML 区块；`python/verideck_cli.py` 新增 `replay` 路由。
+- **接入**：`python/external_sim_bridge.py` 新增 `--replay-bundle-out`/`--engine-name`/`--engine-version`，`_attach_replay_bundle` **仅在传入 `--replay-bundle-out` 且 bundle 已写盘时**在 report 上挂轻量 `replay` 块（schema、`bundle_file`、`bundle_digest`、commands、seed、environment、thresholds、witness seed、replay_command；未传该参数时不挂指针块，避免指向未落盘的 bundle）；**不改动任何统计/门禁函数或数值**；bundle 在挂载前构建，故 `source_report.sha256` 对应不含 `replay` 块的报告。`python/analyze_report.py` 渲染 `06 / Replay Bundle` HTML 区块；`python/verideck_cli.py` 新增 `replay` 路由。
 - **顺带修复**：`analyze_report.py` 的 `render_external_html` 原引用未定义变量 `data`（`NameError`），由基线 run `52250252180` 首次实跑暴露；改为显式 `search_budget: dict | None = None` 形参，`main` 传 `data.get("search_budget") or {}`，并把 `{sb_html}` 真正插入 HTML；新增 `external-csv-analyze-smoke` 回归步骤。
 - **测试**：`python/test_replay_bundle.py` **45 项 PASS**（schema 正负例、摘要稳定/篡改检出、canonical 顺序无关、容差、命名档/adaptive/custom 映射、`--label`、C++ `--no-red-team`/`--threads`、witness 优先序、`producer.version`/`engine_version`、崩溃 gate 抛错、external mock 端到端生成→validate→replay CONSISTENT rc=0、C++ live replay PASS）。
 
@@ -37,7 +37,7 @@
 - **`scripts/verify_release.py`（唯一执行图）**：`--quick` **33 步**（含 3 个 Essence-Wars 步骤；`--skip-essence-wars` 为 30 步；CI 即用后者）／全量 **41 步**（追加 `workbench-live-selftest`、`regression-bench-8-scenarios`、`gate-ablation-fpr-seeds5`、`locm-case-study`、`live-combat-drill`、`historical-replay-full`、`essence-wars-case-study-full`、`power-calibration-full`）；`--list`、`--skip-canonical`、`--skip-essence-wars`、`--reconfigure`、`--cmake/--ctest/--python/--node`、`--log-dir`、`--build-dir`；`summary.json` schema `verideck.release_verify.v1`；退出码 0 全过 / 1 失败 / 2 参数或环境错误；子进程强制 UTF-8；路径用 `as_posix()`；CMake/CTest 探测顺序为 CLI 参数 → 环境变量 `VERIDECK_CMAKE`/`VERIDECK_CTEST` → PATH → CLion 回退路径。
 - **新增冒烟步骤**：`cpp-verify-patch-cli-smoke`（`build/cpp_smoke`：noop rc0 / 破坏性补丁 rc2 / 跨规则缓存守卫 rc0，30 games/20 iters/threads 2/psro 2/seed 31001）与 `external-csv-analyze-smoke`（`examples/import_external_csv.py` → `analyze_report.py --html`，回归刚修的 `NameError`）。
 - **`scripts/verify_release.ps1`**：改为薄封装，保留 `-Quick/-SkipCanonical/-SkipEssenceWars/-Reconfigure/-CMake/-CTest/-LogDir` 并新增 `-List/-Python`，全部原样转发 `python scripts/verify_release.py` 并透传退出码。
-- **`python/check_utf8.py`**：扫描仓库文本（`.md/.py/.json/.yml/.yaml/.cpp/.hpp/.mjs/.js/.toml/.ps1/.cs/.go/.rs/.txt/.card`），跳过 `.git/build/dist/__pycache__/node_modules/cmake-build-*`；严格 UTF-8 解码、0 个 U+FFFD、无 BOM、`.json` 必须可解析；`--self-test` 7/7；全仓实测 120 文件 0 错误。为 verify 第 1 步与 CI 步骤。
+- **`python/check_utf8.py`**：扫描仓库文本（`.md/.py/.json/.yml/.yaml/.cpp/.hpp/.h/.mjs/.js/.toml/.ps1/.cs/.go/.rs/.txt/.card/.csv/.html` + `.gitignore`），跳过 `.git/build/dist/__pycache__/node_modules/cmake-build-*`；严格 UTF-8 解码、0 个 U+FFFD、无 BOM、`.json` 必须可解析；`--self-test` 7/7；全仓实测 **129 文件** 0 错误（对抗审查 P3 后补齐 `.h/.csv/.html/.gitignore`）。为 verify 第 1 步与 CI 步骤。
 
 ### 2.3 GitHub 远端仓库、CI 重写与首次实跑
 
@@ -92,13 +92,15 @@
 | **汇总** | **41/41 步 PASS，0 failed，0 skipped，0 warned；`RESULT: PASS (41/41 steps green, 0 skipped, 0 warned)`** |
 
 - **时间线如实说明**：全量 41/41 完成后，仅对 `benchmarks/run_power_calibration.py` 文案（核实 Agent P2：`v6.0-beta`→`v5.2.0 (milestone v6.0-alpha)`、补 10 臂×200 reps 口径说明）、`docs/schemas/verideck.replay.v1.schema.json`（`rules_file` 去掉 `minLength` 与校验器对齐）与文档做了非逻辑收尾；随后单独复跑 `check_utf8.py`、`replay_bundle.py --self-test`、`power_calibration --self-test` 与 `test_replay_bundle.py`（结果见 §5 收尾复检），数值未受任何影响。
-- `scripts/verify_release.ps1 -List -Quick` 实测转发正常（rc=0）；`verify_release.py --list` 实测 quick 33（skip-EW 30）/ full 41。
+- `scripts/verify_release.ps1 -List -Quick` 实测转发正常（rc=0）；`verify_release.py --list` 实测 quick 33（skip-EW 30）/ full 41。**步骤数口径**：`--list` 只列固定图（quick 30 = 不含 Essence-Wars 3 步；全量 41）；当 `build/` 尚未配置时实际运行会在 `cmake-build-release` 前多一个条件步骤 `cmake-configure`（本机全量已配置故 41 步；CI 全新 checkout 上为 30+1=31 步）。
 
 ## 4. 远端 GitHub Actions 实跑记录（如实回填）
 
 - **基线（旧 workflow，run `52250252180`）**：`https://github.com/sdg-28/verideck/actions/runs/52250252180`，HEAD `e33c495`，结论 **Failure**（ubuntu Smoke 因 `analyze_report.py` NameError 失败；windows 同因失败并因 pwsh 不 fail-fast 继续执行；总耗时 4m48s）。
-- **v5.2.0 新 workflow**：见下（推送后回填真实 run URL、各平台 job 结论与失败→修复轨迹）。
-  - 待回填。
+- **v5.2.0 新 workflow 实跑（三次 run，全部如实记录）**：
+  1. **Run `52255648342`**（HEAD `e2b4999`，首次推送）：`https://github.com/sdg-28/verideck/actions/runs/52255648342` —— **Failure**：`ubuntu-latest`（job `161596978147`）与 `windows-latest`（job `161596978652`）均在 `utf8-validation` 通过后，仅 `ctest-7-suites` 一步失败。下载 job 日志与 artifact 定位：两个平台的 CTest 实际都 **7/7 全通过**，但 GitHub runner 预装的是 **CMake/CTest 4.x**，无失败时摘要行输出 `100% tests passed out of 7`（3.x 才有 `, 0 tests failed` 子句），被 `verify_release.py` 的 `_val_ctest` 正则误判为失败（**假 FAIL，仅校验器格式过紧，非测试失败**）。
+  2. **修复提交 `d166b44`**：`_val_ctest` 兼容 CTest 3.x/4.x 两种摘要（同时仍拒绝任何非 100% 摘要、非零 `The following tests FAILED` 块与套件数≠7），新增 `verify_release.py --self-test` 8 个校验器用例（本地 PASS），并推送。
+  3. **Run `52256690398`**（HEAD `d166b44`，修复后）：`https://github.com/sdg-28/verideck/actions/runs/52256690398` —— **Success（双平台全绿）**：`ubuntu-latest`（job `161600420916`，08:27:30–08:30:17 UTC，约 2m47s）success；`windows-latest`（job `161600420467`，08:27:18–08:30:52 UTC，约 3m34s）success。下载两份 artifact（`release-verify-ubuntu-latest` / `release-verify-windows-latest`）核对 `summary.json`：`result=PASS, passed=31, failed=0, skipped=0, warned=0`（31 = quick --skip-essence-wars 的 30 个列出步骤 + CI 全新 `build/` 触发的条件步骤 `cmake-configure`）。各步骤含 `cmake-build-release`、`ctest-7-suites`（7/7）、`cpp-unit-all-54`（54/54）、`python-replay-bundle-tests`（45 checks）、`cpp-verify-patch-cli-smoke`、`external-csv-analyze-smoke`、`power-calibration-selftest` 等全部 PASS。CI 日志提示 checkout@v4/setup-python@v5/setup-node@v4 的 Node 20 runtime 已弃用并自动转 Node 24（warning，不影响结果）。
 
 ## 5. 独立对抗性审查（每轮出报告；PASS 才封版；审查者非产出方）
 
@@ -110,7 +112,7 @@
 报告文件：`C:\Users\yuhe.shen\AppData\Local\Doubao\User Data\Default\.doubao\agent_mode\workspace\.sessions\38462322180492034\agents\s_000qHbhnHlO\verification_v52_research.md`（386 行）。
 
 - **第一轮（基线检索）**：23 条来源分 3 个独立域（官方 Actions/GitHub 域 9 条 A；标准规范/学术域 10 条 A + 1 条 B；社区实践 3 条 B/C），每条附 URL、机构、等级、访问状态；4 项「查不到/未能独立验证」（官方 fork-PR 批准页面 URL、checkout autocrlf 官方说明、Mehta-Pocock 2011 全文、镜像标签滚动映射）。关键结论：Windows runner 默认 pwsh / Linux 默认 bash，双平台镜像均预装 CMake 3.31.6 与 Python 3.11 缓存；网页建仓导入既有仓库必须不勾选 README/.gitignore/LICENSE；Replay bundle 字段已映射到 SLSA v1.0 / in-toto 概念（当前实现属无签名可重放层）；UTF-8 实测 248 文本文件 0 失败/0 U+FFFD/0 BOM；**SemVer 建议 `5.2.0` MINOR，`6.0.0-alpha.x` 会误导下游**。
-- **第二轮（实现核对，实测 HEAD `e33c495` 未提交工作区）**：`verify_release.py` 执行图/`as_posix`/UTF-8/退出码/summary schema、ps1 转发、`--list` 计数（quick skip-EW 30 / quick 33 / full 41 / full skip-EW 37）；`check_utf8.py` 自测 7/7、全仓 120 文件 0 错误；Replay Bundle schema/校验/摘要/容差/witness 优先序/tier 映射/stale 防护/`test_replay_bundle.py` 45 项全 PASS（含 external e2e CONSISTENT 与 C++ live replay PASS）；Power Calibration 同种子复跑 10 臂与提交报告逐值一致、自测 7/7；活动常量全对齐 5.2.0、`cache_format_version` 保持 4.1.0、残留 5.1.0 均为历史引用。
+- **第二轮（实现核对，实测 HEAD `e33c495` 未提交工作区）**：`verify_release.py` 执行图/`as_posix`/UTF-8/退出码/summary schema、ps1 转发、`--list` 计数（quick skip-EW 30 / quick 33 / full 41 / full skip-EW 37）；`check_utf8.py` 自测 7/7、全仓 120 文件 0 错误（收尾补齐 `.h/.csv/.html/.gitignore` 扩展后为 129 文件 0 错误）；Replay Bundle schema/校验/摘要/容差/witness 优先序/tier 映射/stale 防护/`test_replay_bundle.py` 45 项全 PASS（含 external e2e CONSISTENT 与 C++ live replay PASS）；Power Calibration 同种子复跑 10 臂与提交报告逐值一致、自测 7/7；活动常量全对齐 5.2.0、`cache_format_version` 保持 4.1.0、残留 5.1.0 均为历史引用。
 - **第二轮问题与处置**：P0=0；**P1=1**（README/HANDOVER 引用尚未实跑的 v5.2.0 CI 结果 → 已要求先实跑后回填 §4；最终 tag 树只包含实际跑完的 run）；**P2=3**（① 校准脚本文案 `v6.0-beta` → 已改 `v5.2.0 (milestone v6.0-alpha)` 并重生成报告；② "2,000 次零效应蒙特卡洛" 措辞夸大 → 已改为"10 臂 × 200 reps = 2,000 次蒙特卡洛，其中零效应 2 臂各 200 次共 400 次"；③ 本文件状态快照滞后 → 已更新）；**P3=4**（步骤数口径已注明 Essence-Wars 开关；`rules_file` schema `minLength` 与校验器对齐已修；harness 局部镜像谓词风险与校准报告散文 v5.1.0 口径已改）。
 - **未能独立验证**：GitHub Actions 真实 run 状态（首轮时未推送；第二轮已由作者补跑记录）、C#/Go/Rust 模板编译（本机无 `dotnet`/`go`/`rustc`）、全量 C++/基准数值（第二轮未重跑，以作者全量日志为准）。
 

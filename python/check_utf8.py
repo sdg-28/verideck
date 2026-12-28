@@ -7,8 +7,8 @@ templates) and fails if any file is not valid UTF-8 or contains the Unicode
 replacement character U+FFFD (the typical signature of mis-decoded text /
 mojibake).  JSON files are additionally parsed to guarantee syntactic validity.
 
-Checks per file (extensions: .md .py .json .yml .yaml .cpp .hpp .mjs .js .toml
-.ps1 .cs .go .rs .txt .card):
+Checks per file (extensions: .md .py .json .yml .yaml .cpp .hpp .h .mjs .js .toml
+.ps1 .cs .go .rs .txt .card .csv .html, plus .gitignore):
   1. strict UTF-8 decode (no replacement, no locale fallback);
   2. zero U+FFFD (``\\ufffd``) characters in the decoded text;
   3. UTF-8 BOM (EF BB BF) is reported as an issue (files must be BOM-less UTF-8);
@@ -41,6 +41,7 @@ TEXT_EXTENSIONS = (
     ".yaml",
     ".cpp",
     ".hpp",
+    ".h",
     ".mjs",
     ".js",
     ".toml",
@@ -50,7 +51,10 @@ TEXT_EXTENSIONS = (
     ".rs",
     ".txt",
     ".card",
+    ".csv",
+    ".html",
 )
+EXTRA_NAMES = {".gitignore"}
 SKIP_DIR_NAMES = {
     ".git",
     "build",
@@ -73,7 +77,7 @@ def _iter_text_files(root: Path) -> List[Path]:
         rel_parts = p.relative_to(root).parts
         if any(part in SKIP_DIR_NAMES or part.startswith("cmake-build-") or part.endswith(".egg-info") for part in rel_parts[:-1]):
             continue
-        if p.suffix.lower() not in TEXT_EXTENSIONS:
+        if p.suffix.lower() not in TEXT_EXTENSIONS and p.name not in EXTRA_NAMES:
             continue
         files.append(p)
     return files

@@ -2015,8 +2015,13 @@ def _attach_replay_bundle(
         ),
     )
     witness = bundle.get("witness")
+    if not bundle_out:
+        # Do not attach a `replay` pointer block when no bundle file is actually written:
+        # the report must never advertise a bundle that was not persisted.
+        return bundle
     rep["replay"] = {
         "schema": REPLAY_BUNDLE_SCHEMA,
+        "bundle_file": str(bundle_out),
         "bundle_digest": bundle["bundle_id"],
         "commands": dict(bundle["commands"]),
         "seed_str": bundle["determinism"]["seed_str"],
@@ -2025,10 +2030,9 @@ def _attach_replay_bundle(
         "witness_seed_str": witness.get("seed_str") if witness else None,
         "replay_command": list(bundle["commands"].get("replay") or []),
     }
-    if bundle_out:
-        out = Path(bundle_out)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(bundle, indent=2, ensure_ascii=False), encoding="utf-8")
+    out = Path(bundle_out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(bundle, indent=2, ensure_ascii=False), encoding="utf-8")
     return bundle
 
 

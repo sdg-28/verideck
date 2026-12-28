@@ -46,6 +46,8 @@ param(
     [string]$CMake = "",
     [string]$CTest = "",
     [string]$LogDir = "",
+    [string]$BuildDir = "",
+    [int]$Parallel = 0,
     [string]$Python = ""
 )
 
@@ -67,6 +69,9 @@ if ($List) { $forward += "--list" }
 if ($CMake) { $forward += @("--cmake", $CMake) }
 if ($CTest) { $forward += @("--ctest", $CTest) }
 if ($LogDir) { $forward += @("--log-dir", $LogDir) }
+if ($BuildDir) { $forward += @("--build-dir", $BuildDir) }
+if ($Parallel -gt 0) { $forward += @("--parallel", "$Parallel") }
+if ($Python) { $forward += @("--python", $Python) }
 
 & $Python @forward
 exit $LASTEXITCODE

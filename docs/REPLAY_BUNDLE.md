@@ -228,12 +228,15 @@ machine, but it is not itself signed or attested.
 
 ### Gate JSON
 
-When `--replay-bundle-out` is given, the bridge attaches a lightweight
-`replay` metadata block to the report written via `--out-json`:
+When `--replay-bundle-out` is given, the bridge writes the bundle and attaches a
+lightweight `replay` metadata block to the report written via `--out-json`
+(when the flag is omitted the report is not modified and no pointer block is
+added, so a report never references a bundle that was not persisted):
 
 ```jsonc
 "replay": {
   "schema": "verideck.replay.v1",
+  "bundle_file": "path/to/bundle.json",
   "bundle_digest": "<bundle_id>",
   "commands": { "base": [...], "patched": [...], "replay": [...] },
   "seed_str": "35001",

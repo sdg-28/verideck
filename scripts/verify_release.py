@@ -625,7 +625,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.list:
         print(json.dumps({"quick": bool(args.quick), "skip_essence_wars": bool(args.skip_essence_wars),
-                          "steps": plan_step_names(args)}, indent=2))
+                          "steps": plan_step_names(args),
+                          "conditional_steps": ["cmake-configure"],
+                          "conditional_steps_note": "cmake-configure runs only when the build dir is not yet configured (or --reconfigure is given); it is not counted in steps"}, indent=2))
         return 0
 
     root = REPO_ROOT
