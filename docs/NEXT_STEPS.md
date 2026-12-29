@@ -6,7 +6,7 @@
 
 - **发布版本**：`v6.1.0`（SemVer 2.0.0 §7 MINOR：仅向后兼容新增/文档/元数据；线协议、默认阈值、`gate_passed` 语义、`cache_format_version=4.1.0` 均未改）
 - **基线**：v6.0.0（HEAD `65ea63b`，tag `v6.0.0`）
-- **提交 / 标签**：待封版后回填（release commit / annotated tag `v6.1.0`）
+- **提交 / 标签**：release commit `d0c5659`；annotated tag `v6.1.0`（tag object `eaab33c` → commit `d0c5659`，本地与 `origin` 一致）
 - **仓库 / 分支**：`https://github.com/sdg-28/verideck` `main`
 - **验证入口**：`python scripts/verify_release.py`（全量 **46** 步；`--quick` **38** 步；`--skip-essence-wars` **35** 步；v6.1 新增 `verideck-cli-scaffold-tests`）
 
@@ -16,7 +16,7 @@
 - `pyproject.toml`：采用 PEP 639 现代元数据——`build-system.requires = ["setuptools>=77.0.3"]`、`license = "MIT"`、`license-files = ["LICENSE"]`（移除 deprecated License classifier）、classifiers/keywords/authors、`[project.urls]`（Homepage/Repository/Issues/Releases）；`py-modules` 补入 `replay_bundle`（安装态可调用 `verideck replay`）。
 - `README.md`：顶部 CI / Release / Python badges；新增「安装」章节（pip / git+https / 源码、验证命令、安装边界）与许可证/社区链接；`README.en.md` 英文入口（是什么/为什么/3 命令快速开始/6 语言 SDK 入口/诚实边界/中文 README 链接）。
 - `CONTRIBUTING.md`、`SECURITY.md`、`.github/ISSUE_TEMPLATE/bug_report.yml`、`feature_request.yml`（PyYAML `safe_load` 通过；相对链接 24 条全部解析）。
-- GitHub 运营（经 opencli 已登录 sdg-28 上下文与仓库 API 实做）：创建 Release `v6.0.0`（https://github.com/sdg-28/verideck/releases/tag/v6.0.0）；设置 repo topics `card-game,ci,cpp,game-balance,mcts,python,testing`；About description 更新；`v6.1.0` Release 在封版后创建并回填。
+- GitHub 运营（经 opencli 已登录 sdg-28 上下文与仓库 API 实做）：创建 Release `v6.0.0`（https://github.com/sdg-28/verideck/releases/tag/v6.0.0）；设置 repo topics `card-game,ci,cpp,game-balance,mcts,python,testing`；About description 更新；创建 Release `v6.1.0`（id `501996461`，https://github.com/sdg-28/verideck/releases/tag/v6.1.0 ，target `d0c5659`，release notes 已写入）；GitHub API 识别 `license = MIT License (spdx_id: MIT)`。
 
 ### 2. 首用体验（干净 venv 实测）
 
@@ -36,6 +36,8 @@
 
 - **Quick（`--quick --skip-essence-wars`，`build/release_verify_v61_q1`）**：`RESULT: PASS (35/35 steps green, 0 skipped, 0 warned)`；日志 `build/v61_q1.log`，`summary.json` generated_at `2026-12-29T06:23:43Z`；含 `verideck-cli-scaffold-tests`、`python-replay-bundle-tests`、C++ 构建/CTest 7 套件/54 组单测，全部 PASS。
 - **全量（verify_release.py 无参数，含 Essence-Wars、canonical 基准报告重生成、power calibration full）**：`RESULT: PASS (46/46 steps green, 0 skipped, 0 warned)`；日志 `build/v61_full_final.log`，日志目录 `build/release_verify_v61_final`，`summary.json` generated_at `2026-12-29T06:55:20Z`（最终修复后重跑：verify `--list` 实测 46/38/35 与 runner 一致；scaffold 39 checks；replay 108 checks；全量 canonical 报告已按 v6.1.0 重生成）。
+- **GitHub Actions 实跑（commit `d0c5659`，2026-12-29，均已在仓库 Actions 页面复核）**：push `main` run [`52469762089`](https://github.com/sdg-28/verideck/actions/runs/52469762089) **success**（4m 3s）；push tag `v6.1.0` run [`52469776608`](https://github.com/sdg-28/verideck/actions/runs/52469776608) **success**（4m 8s）。tag run jobs：Quick release verification `ubuntu-latest` / `windows-latest` 均成功、Compile & doctor polyglot templates (C# / Go / Rust) 成功（49s）、Replay bundle provenance attestation 成功（21s）、Full release verification 仅 nightly/manual 触发（skipped）；artifacts：`release-verify-ubuntu-latest` 73.9 KB、`release-verify-windows-latest` 75.2 KB、`template-compile-Linux` 3.69 KB、`provenance-attest-52469776608` 15.4 KB。
+- **推送后 `git+https` 复测**：云主机 Linux 全新 venv `pip install --no-deps git+https://github.com/sdg-28/verideck.git` 装到 `Version: 6.1.0`、`License-Expression: MIT`、`License-File: LICENSE`；本地 Windows 全新 venv `build/venv_v61_postpush` 复测 rc=0（82.4s）→ `Version: 6.1.0`、`License-Expression: MIT`，`verideck version` → `VeriDeck v6.1.0 | verideck_cli=NOT_BUILT | cpp_arena=NOT_BUILT`（推送后本地复测原先因环境离线中断，已补测）。
 
 ### 5. 独立只读核实与对抗审查
 
@@ -48,9 +50,9 @@
 
 - C++ e2e **1.54× 未达 2×**（v6.1 复测），剩余杠杆是批量线协议（跨 bridge/双后端/replay 格式），本轮未做；v6.0 与 v6.1 两轮实测数字都保留并注明口径/时间，不择优宣传。
 - α-spending 未实现（仅评估文档），默认统计语义不变；序贯设计仍为 v6.x 候选。
-- `pip install git+https://...` 在推送前只能装到 v6.0.0 旧元数据；v6.1 需推送后复测。
+- `pip install git+https://...` 推送后已复测（云主机 Linux + 本地 Windows 双端）：装到 `6.1.0`，METADATA 含 `License-Expression: MIT`、`License-File: LICENSE` 与 `verideck` entry point。
 - `verideck init-adapter` 生成的是自包含占位 starter（需替换 catalog/simulate 为真实确定性模拟器），不是完整游戏实现。
-- GitHub Release `v6.1.0`、topics/license 识别、badge 生效与最终 CI 记录以封版推送后的真实结果回填。
+- 发布后运营已回填确认：Release `v6.1.0` 已创建（id `501996461`）、topics/license 识别正常（`spdx_id: MIT`）、GitHub Actions 双平台运行 success（run `52469762089` / `52469776608`）。
 - 本地无 dotnet SDK/go/rustc/gh：模板真实编译与在线 attestation 仍由 GitHub Actions 完成；C++ 二进制需 CMake 构建（pip 安装态 `cpp_arena=NOT_BUILT` 属预期）。
 
 ---
