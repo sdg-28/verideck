@@ -1,4 +1,4 @@
-# VeriDeck v6.0.0 Real Open-Source Engine Case Study: Essence-Wars
+# VeriDeck v6.1.0 Real Open-Source Engine Case Study: Essence-Wars
 
 First non-self-built third-party engine integration case for VeriDeck's `verideck.sim.v1` protocol
 and `verideck.telemetry.v1` meta audit (Direction C of `docs/NEXT_STEPS.md` §5).
@@ -18,18 +18,18 @@ and `verideck.telemetry.v1` meta audit (Direction C of `docs/NEXT_STEPS.md` §5)
 ## 1. Protocol Conformance (`verideck doctor`)
 
 ```
-[VeriDeck Protocol Doctor v6.0.0 (verideck.sim.v1)] PASS (2.06s)
+[VeriDeck Protocol Doctor v6.1.0 (verideck.sim.v1)] PASS (1.82s)
   [certification] verideck.sim.v1 compliant | compliant=true
   [PASS] handshake_info | name=EssenceWars_0.12.0_essence_duel_greedy | proto=verideck.sim.v1 | catalog=12 | build_size=1
   [PASS] single_simulate
   [PASS] determinism
   [PASS] replay_witness | events=87
-  [PASS] throughput_probe | 149.9 matches/sec (40 matches in 0.2669s)
+  [PASS] throughput_probe | 183.5 matches/sec (40 matches in 0.218s)
   [PASS] robustness
   [PASS] graceful_quit
 ```
 
-- doctor exit code: **0** (3.38s); command: `python python/verideck_cli.py doctor --cmd 'python examples/essence_wars_stdio_server.py --serve'`
+- doctor exit code: **0** (3.14s); command: `python python/verideck_cli.py doctor --cmd 'python examples/essence_wars_stdio_server.py --serve'`
 - Adapter calibration table reproduced exactly from a fresh full round-robin: **True**
 
 ## 2. Real Deck Meta Audit (`verideck.telemetry.v1` → `analyze_report.analyze_external_telemetry`)
@@ -104,9 +104,9 @@ not a VeriDeck balance verdict on the engine itself.
 
 | Scenario | Base → Patched | Verdict | Cross-Ver WR vs Base (Δ, z, CI low, exploit) | Meta entropy | Exploitability | Red-Team status | Witness | Time |
 | :--- | :--- | :---: | :--- | :--- | :--- | :--- | :--- | ---: |
-| `control_identical_rules_absolute_health` | Control: identical real rules (essence_duel + greedy) vs identical (essence_duel + greedy), two independent subprocess pools; any FAIL here is an absolute meta-health gate, not a cross-version relative regression | **FAIL** | 75.0% vs 75.0% (+0.0%, z=0.00, CI low 61.8%, +25.0%) | 0.460→0.460 | 34.4%→34.4% | UNCOUNTERED_THREAT→UNCOUNTERED_THREAT | red_team_psro seed=5596029660178280275 P0=archon_burst P1=sovereign_lifesteal patched=0/17T | 15.5s |
-| `mode_switch_duel_attrition` | Engine-native rule mode switch: essence_duel + greedy vs attrition + greedy | **PASS** | 58.9% vs 35.4% (+23.4%, z=7.93, CI low 51.3%, +8.9%, top-up 24→96p) | 0.460→0.472 | 34.4%→0.0% | UNCOUNTERED_THREAT→ABSORBED_BY_META | twin seed=1652194364861511114 br=plague_volatile vs meta=deathmaster_assassin base=1/31T patched=0/31T flip=True | 19.8s |
-| `policy_swap_greedy_random` | Engine-native bot policy swap: essence_duel + greedy vs essence_duel + random | **FAIL** | 85.4% vs 29.2% (+56.2%, z=8.11, CI low 71.6%, +35.4%) | 0.460→0.320 | 34.4%→9.4% | UNCOUNTERED_THREAT→ROBUST_META | cross_version_twin seed=1652194364861511114 P0=plague_volatile P1=deathmaster_assassin base=1/31T patched=0/31T | 8.3s |
+| `control_identical_rules_absolute_health` | Control: identical real rules (essence_duel + greedy) vs identical (essence_duel + greedy), two independent subprocess pools; any FAIL here is an absolute meta-health gate, not a cross-version relative regression | **FAIL** | 75.0% vs 75.0% (+0.0%, z=0.00, CI low 61.8%, +25.0%) | 0.460→0.460 | 34.4%→34.4% | UNCOUNTERED_THREAT→UNCOUNTERED_THREAT | red_team_psro seed=5596029660178280275 P0=archon_burst P1=sovereign_lifesteal patched=0/17T | 17.3s |
+| `mode_switch_duel_attrition` | Engine-native rule mode switch: essence_duel + greedy vs attrition + greedy | **PASS** | 58.9% vs 35.4% (+23.4%, z=7.93, CI low 51.3%, +8.9%, top-up 24→96p) | 0.460→0.472 | 34.4%→0.0% | UNCOUNTERED_THREAT→ABSORBED_BY_META | twin seed=1652194364861511114 br=plague_volatile vs meta=deathmaster_assassin base=1/31T patched=0/31T flip=True | 22.4s |
+| `policy_swap_greedy_random` | Engine-native bot policy swap: essence_duel + greedy vs essence_duel + random | **FAIL** | 85.4% vs 29.2% (+56.2%, z=8.11, CI low 71.6%, +35.4%) | 0.460→0.320 | 34.4%→9.4% | UNCOUNTERED_THREAT→ROBUST_META | cross_version_twin seed=1652194364861511114 P0=plague_volatile P1=deathmaster_assassin base=1/31T patched=0/31T | 9.9s |
 
 ### 3.1 Gate reasons & witness (verbatim)
 

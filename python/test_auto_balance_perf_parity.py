@@ -12,8 +12,8 @@ Comparison policy (bit-for-bit except explicit non-statistical fields):
   * Excluded keys (non-statistical, run/release-varying):
       - `elapsed_s`  — wall-clock seconds (top level and inside the gate report).
       - `version` / `bridge_version` / `verideck_version` — release version strings;
-        the frozen v5.2.0 baseline legitimately reports 5.2.0 while v6.0.0 reports
-        6.0.0. They are not statistical outputs.
+        the frozen v5.2.0 baseline legitimately reports 5.2.0 while the current tree reports
+        6.1.0. They are not statistical outputs.
   * All other fields are compared with exact equality: numbers use `==` (exact float
     equality), types must match, list order must match (traversal/RNG order preserved).
   * Seeds (`train_seed`/`holdout_seed`/`final_seed`/`seed`/`seed_str`) are fixed inputs

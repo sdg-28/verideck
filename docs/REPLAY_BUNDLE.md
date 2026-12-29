@@ -324,11 +324,13 @@ replay command. Reports without a `replay` block render unchanged.
   a temporary patch JSON from the captured original patch, injects the recorded
   snapshot into its `thresholds` object, and verifies against that temp file.
   If the original patch file is unavailable, the replay aborts with an explicit
-  error instead of replaying on defaults. The C++ report does not currently
-  emit a `thresholds` block, so the C++ bundle's snapshot reflects the values
-  captured at build time (defaults when the report carries none); the two
-  C++-extras keys `min_skill_wr` and `max_card_abs_delta` are not part of the
-  Python snapshot and are not forwarded.
+  error instead of replaying on defaults. Since v6.1 the C++ `verify-patch`
+  report emits its own `thresholds` block (the same 11 fields as the Python
+  snapshot); the replayed report's block is compared field-by-field against the
+  bundle snapshot (1e-9 tolerance). A build older than v6.1 that omits the block
+  records `thresholds_checked=False` and skips the threshold audit rather than
+  failing. The two C++-extras keys `min_skill_wr` and `max_card_abs_delta` are
+  not part of the Python snapshot and are not forwarded.
 - C++ replay reconstructs `--games` / `--iterations` / `--psro-rounds` /
   `--no-red-team` / `--seed` (and `--threads` only if a report records it) from
   the report budget; `skill_games`, `ablation_pairs`, and red-team holdout

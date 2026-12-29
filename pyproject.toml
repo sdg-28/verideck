@@ -1,17 +1,49 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "verideck"
-version = "6.0.0"
+version = "6.1.0"
 description = "VeriDeck: Automated Balance Regression Testing & Multi-Objective Auto-Balancing for Competitive Games"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "sdg-28 / VeriDeck contributors" },
+]
+keywords = [
+    "game-balancing",
+    "balance-testing",
+    "regression-testing",
+    "ci",
+    "map-elites",
+    "psro",
+    "sim-protocol",
+]
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
     "scipy>=1.10",
 ]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Games/Entertainment",
+    "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Homepage = "https://github.com/sdg-28/verideck"
+Repository = "https://github.com/sdg-28/verideck"
+Issues = "https://github.com/sdg-28/verideck/issues"
+Releases = "https://github.com/sdg-28/verideck/releases"
 
 [project.scripts]
 verideck = "verideck_cli:main"
@@ -32,4 +64,5 @@ py-modules = [
     "workbench",
     "workbench_generator",
     "distill_heuristic",
+    "replay_bundle",
 ]

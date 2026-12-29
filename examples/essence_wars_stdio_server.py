@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.0.0 Real Open-Source Engine Integration: Essence-Wars JSON-Stdio Adapter (`verideck.sim.v1`).
+VeriDeck v6.1.0 Real Open-Source Engine Integration: Essence-Wars JSON-Stdio Adapter (`verideck.sim.v1`).
 
 This adapter plugs a **third-party, non-self-built** open-source card-battle engine — Essence-Wars
 (PyPI `essence-wars`, MIT, Rust core with PyO3 Python bindings) — into VeriDeck's
@@ -430,7 +430,7 @@ def run_self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="VeriDeck v6.0.0 Essence-Wars (third-party real engine) JSON-Stdio Adapter for verideck.sim.v1"
+        description="VeriDeck v6.1.0 Essence-Wars (third-party real engine) JSON-Stdio Adapter for verideck.sim.v1"
     )
     ap.add_argument("--serve", action="store_true", help="Run as persistent JSON-Lines stdin/stdout server")
     ap.add_argument(

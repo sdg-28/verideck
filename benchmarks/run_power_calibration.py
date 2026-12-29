@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.0.0 — Null FPR / Power Calibration Benchmark for the v5.1.0+
+VeriDeck v6.1.0 — Null FPR / Power Calibration Benchmark for the v5.1.0+
 Cross-Version Meta Break gate (trusted statistics layer).
 
 This script is a *read-only* Monte Carlo calibration harness. It imports the real
@@ -618,7 +618,7 @@ DEFAULT_REGIMES = [
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="VeriDeck v6.0.0 power / null-FPR calibration benchmark.")
+    p = argparse.ArgumentParser(description="VeriDeck v6.1.0 power / null-FPR calibration benchmark.")
     p.add_argument("--self-test", action="store_true", help="Run fast self-test and exit.")
     p.add_argument("--reps", type=int, default=400, help="Replications per nonzero main arm (default 400).")
     p.add_argument("--zero-reps", type=int, default=2000, help="Replications per zero-effect main arm (default 2000).")

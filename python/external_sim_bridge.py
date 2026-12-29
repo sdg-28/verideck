@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.0.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
+VeriDeck v6.1.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,7 +36,7 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "6.0.0"
+BRIDGE_VERSION = "6.1.0"
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 REPLAY_BUNDLE_SCHEMA = "verideck.replay.v1"
 

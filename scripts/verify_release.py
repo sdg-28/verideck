@@ -10,7 +10,8 @@ this script) to Python so both platforms run the exact same ordered steps.
 Profiles:
   --quick   static checks + CMake build + 7 CTest suites + 54 C++ unit suites +
             Python/Node SDK + protocol/template checks + doctored examples + self-tests
-            + replay bundle tests + UTF-8 check + C++ `--verify-patch` CLI smoke.
+            + init-adapter scaffold tests + replay bundle tests + UTF-8 check
+            + C++ `--verify-patch` CLI smoke.
   default   everything in --quick plus the slow canonical benchmarks (workbench live,
             8-scenario regression, 5-seed gate ablation, LoCM case study, live combat
             drill, historical replay full, Essence-Wars case study full, power
@@ -486,6 +487,9 @@ def register_steps(r: Runner) -> None:
     r.step("verideck-cli-version", cmds=[[py, "python/verideck_cli.py", "version"]],
            validate=lambda rc, text: (rc == 0 and re.search(r"VeriDeck v\d+\.\d+\.\d+ \| verideck_cli=OK", text) is not None,
                                       "version banner or verideck_cli=OK missing"))
+    r.step("verideck-cli-scaffold-tests", cmds=[[py, "python/test_cli_scaffold.py"]],
+           validate=lambda rc, text: (rc == 0 and "checks passed" in text,
+                                      "init-adapter scaffold test summary missing"))
     r.step("verideck-py-capi-selftest", cmds=[[py, "python/verideck_py.py", "--self-test", "--rules", "rules/core_duel.card"]])
     r.step("project-config-selftest", cmds=[[py, "python/project_config.py", "--self-test"]])
     r.step("autobalance-selftest", cmds=[[py, "python/external_auto_balance.py", "--self-test", "--workers", "2"]])
@@ -611,6 +615,7 @@ def plan_step_names(args: argparse.Namespace) -> List[str]:
              "python-sdk-selftest", "node-sdk-selftest",
              "node-template-doctor", "sim-protocol-selftest", "sim-protocol-check-templates",
              "sdk-certification", "node-template-certification", "verideck-cli-version",
+             "verideck-cli-scaffold-tests",
              "verideck-py-capi-selftest", "project-config-selftest", "autobalance-selftest",
              "autobalance-perf-parity",
              "table-patch-mapper-selftest", "pr-comment-selftest", "workbench-generator-selftest",

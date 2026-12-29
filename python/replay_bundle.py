@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.0.0 Trusted Delivery Layer — Replay Bundle (`verideck.replay.v1`).
+VeriDeck v6.1.0 Trusted Delivery Layer — Replay Bundle (`verideck.replay.v1`).
 
 A Replay Bundle is a self-describing, content-addressed record of every input
 required to rebuild one VeriDeck balance gate call and reproduce its verdict:
@@ -435,7 +435,7 @@ def build_replay_bundle(
         compiler_version=compiler_version,
     )
     resolved_producer_version = str(
-        producer_version or gate_report.get("verideck_version") or "6.0.0"
+        producer_version or gate_report.get("verideck_version") or "6.1.0"
     )
 
     replay_argv = list(replay_command or [])
@@ -1193,7 +1193,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
             thresholds=thresholds,
             budget_tier=args.budget_tier,
             cli_path=args.cli,
-            producer_version=report.get("verideck_version") or "6.0.0",
+            producer_version=report.get("verideck_version") or "6.1.0",
             engine_name=args.engine_name,
             engine_version=args.engine_version,
             source_report_path=args.gate_json,
@@ -1422,7 +1422,7 @@ def _self_test() -> int:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    ap = argparse.ArgumentParser(description="VeriDeck v6.0.0 Replay Bundle builder/validator/replayer")
+    ap = argparse.ArgumentParser(description="VeriDeck v6.1.0 Replay Bundle builder/validator/replayer")
     sub = ap.add_subparsers(dest="command")
 
     p_build = sub.add_parser("build", help="Build a replay bundle from a gate report JSON")

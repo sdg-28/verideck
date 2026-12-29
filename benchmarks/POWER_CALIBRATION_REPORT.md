@@ -230,6 +230,6 @@ Zero-effect fire rate under each model / p0 / anchor combination; Wilson 95% upp
 
 ## 8. Reproducibility
 
-- Runtime: 6.73 s
+- Runtime: 9.61 s
 - Python: 3.13.16; numpy: 2.5.5
 - No network access, no scipy; standard library + numpy only.

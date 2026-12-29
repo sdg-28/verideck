@@ -1,6 +1,59 @@
 # VeriDeck v6.0.0 — NEXT_STEPS / 收尾与交付记录
 
-> 本文件是 v6.0.0 的单页事实底账：版本判定、改动、文件清单、本地验证证据、CI 实跑记录、独立对抗审查与只读核实结论、诚实边界与遗留。所有数字来自本机/CI 真实执行；未执行或无法验证的项目均明确标注。基线为 v5.2.0（HEAD `9b93130`，tag `v5.2.0`）。
+> 本文件当前版本为 **v6.1.0** 的单页事实底账（见下方「v6.1.0」节）；其后 §0–§8 为 **v6.0.0 历史存档**（其中步骤数 45/37/34、96 checks 等为当时口径，v6.1 现行为 46/38/35、108 checks 并新增 `verideck-cli-scaffold-tests` 步）。所有数字来自本机/CI 真实执行；未执行或无法验证的项目均明确标注。
+
+## v6.1.0（2026-12-29，SemVer MINOR：开源采用层 + 首用体验 + 技术遗留收口）
+
+- **发布版本**：`v6.1.0`（SemVer 2.0.0 §7 MINOR：仅向后兼容新增/文档/元数据；线协议、默认阈值、`gate_passed` 语义、`cache_format_version=4.1.0` 均未改）
+- **基线**：v6.0.0（HEAD `65ea63b`，tag `v6.0.0`）
+- **提交 / 标签**：待封版后回填（release commit / annotated tag `v6.1.0`）
+- **仓库 / 分支**：`https://github.com/sdg-28/verideck` `main`
+- **验证入口**：`python scripts/verify_release.py`（全量 **46** 步；`--quick` **38** 步；`--skip-essence-wars` **35** 步；v6.1 新增 `verideck-cli-scaffold-tests`）
+
+### 1. 开源合规与发布运营
+
+- `LICENSE`：标准 MIT 文本，`Copyright (c) 2026 sdg-28 / VeriDeck contributors`（纯 ASCII）。
+- `pyproject.toml`：采用 PEP 639 现代元数据——`build-system.requires = ["setuptools>=77.0.3"]`、`license = "MIT"`、`license-files = ["LICENSE"]`（移除 deprecated License classifier）、classifiers/keywords/authors、`[project.urls]`（Homepage/Repository/Issues/Releases）；`py-modules` 补入 `replay_bundle`（安装态可调用 `verideck replay`）。
+- `README.md`：顶部 CI / Release / Python badges；新增「安装」章节（pip / git+https / 源码、验证命令、安装边界）与许可证/社区链接；`README.en.md` 英文入口（是什么/为什么/3 命令快速开始/6 语言 SDK 入口/诚实边界/中文 README 链接）。
+- `CONTRIBUTING.md`、`SECURITY.md`、`.github/ISSUE_TEMPLATE/bug_report.yml`、`feature_request.yml`（PyYAML `safe_load` 通过；相对链接 24 条全部解析）。
+- GitHub 运营（经 opencli 已登录 sdg-28 上下文与仓库 API 实做）：创建 Release `v6.0.0`（https://github.com/sdg-28/verideck/releases/tag/v6.0.0）；设置 repo topics `card-game,ci,cpp,game-balance,mcts,python,testing`；About description 更新；`v6.1.0` Release 在封版后创建并回填。
+
+### 2. 首用体验（干净 venv 实测）
+
+- `pip install .`（`build/venv_pkg`，Python 3.13.16）：EXIT=0，70.1s；装得 numpy 2.6.0、scipy 1.18.1、verideck；`pip wheel . --no-deps` 15.5s 生成 `verideck-6.0.0-py3-none-any.whl`（199,559 B；**该次构建在 bump 6.1.0 之前的基线树**），METADATA 含 `License-Expression: MIT`、`License-File: LICENSE`、4 条 Project-URL、LICENSE 位于 `licenses/LICENSE`、14 个 Python 模块齐全。`verideck version`（`verideck_cli=NOT_BUILT | cpp_arena=NOT_BUILT`，未编译 C++ 属预期）、`verideck --help`、`verideck doctor --cmd ...` 在安装态正常。
+- **bump 6.1.0 后干净 venv 复测**（`build/venv_v61`，Python 3.13.16）：`pip install .` EXIT=0；`pip show verideck` → `Version: 6.1.0`、`License-Expression: MIT`；`verideck version` → `VeriDeck v6.1.0 | verideck_cli=NOT_BUILT | cpp_arena=NOT_BUILT`；`verideck --help` EXIT=0；安装态 `init-adapter` 落盘 EXIT=0；`pip wheel . --no-deps` EXIT=0 生成 `verideck-6.1.0-py3-none-any.whl`（202,638 B），METADATA 含 `Version: 6.1.0`、`License-Expression: MIT`、`License-File: LICENSE`、4 条 Project-URL，wheel 内含 LICENSE。
+- `pip install git+https://github.com/sdg-28/verideck.git`（独立 venv）：EXIT=0，72.0s，解析到远端 HEAD `65ea63b`（v6.0.0）；**诚实边界**：推送前远端旧 `pyproject.toml` 无新许可元数据，故该次 wheel 无 License 行；v6.1 许可元数据需推送后新安装才生效。
+- `verideck init-adapter --lang python|node --out DIR [--name NAME] [--force]`：内嵌 starter（Python stdlib / Node readline 零依赖，不依赖 package data）；`python/test_cli_scaffold.py` **39 checks** 全过（两语言 starter doctor 全 checks 通过、seed=null 容错、参数/路径错误校验、覆盖守卫与 `--force`）；默认拒绝覆盖已有 starter，`--out` 指向文件时结构化退出 2；安装态控制台脚本复测可正常落盘 starter。
+
+### 3. 技术遗留收口
+
+- **C++ thresholds 回写**：`cpp/src/main.cpp` 的 `verify-patch` JSON 报告新增顶层 11 字段 `thresholds` 块，字段名/类型与 Python `thresholds_to_dict` 一致（float / int target / bool enable；不输出 C++ 额外 `min_skill_wr`/`max_card_abs_delta`）；默认与自定义 patch JSON 注入（0.10/0.50/48/false/0.25）实测逐字段回显。`replay_bundle.py` 既有 `compare_thresholds`（容差 1e-9）现用于 C++ 回放；旧二进制缺块记 `thresholds_checked=False` 跳过不计失败（兼容契约已测试）。`test_replay_bundle.py` 96→**108 checks**（新增真实 C++ 报告块/11 键/默认一致/合成篡改/缺键/旧二进制跳过/live replay `thresholds_checked=True` 断言）；`docs/REPLAY_BUNDLE.md` §7 旧限制已更新。
+- **C++ 性能（先 profile，诚实未达 2×）**：v6.1 官方 3-rep 复测（冻结 v5.2.0 隔离基线，workers=4，median）：Mock 26.92→12.51s = **2.15×**；C++ 16.33→10.57s = **1.54×**（未达 2×）；micro 构造 Mock 2.81× / C++ 3.20×；`test_auto_balance_perf_parity.py` `pass=3 skip=0 fail=0`（排除键仅 `elapsed_s` 与版本串）。profile（§9.2）：单次插桩总 12.081s，`evaluate_external_snapshot` 8.961s（26 次，中位 0.334s），`simulate_batch` 9.335s/2652 批/63,236 场，18 次池构造 1.020s；单场引擎计算 0.06ms vs 父进程 RPC wait 0.182ms、JSON encode 0.025ms/decode 0.017ms → **更正 v6.0「child-compute-bound」说法**，瓶颈是同步 JSON-Lines 逐场往返；未落批量协议（需同时改 bridge + 两后端 + 触碰 replay 线协议），列为未来选项，未通过砍场次/放松阈值/RNG 换时间。`benchmarks/AUTO_BALANCE_PERFORMANCE_REPORT.md` 已加时间线说明与 §9 复测，§1–§6 明确为 v6.0 当时记录。
+- **α-spending 评估**：新增 `docs/alpha_spending_evaluation.md`（当前两 look 自适应非 α-spending；Pocock/OBF/Lan-DeMets 边界与适用性、双端成本、与经验校准关系）；决定 **v6.1 不做**，默认行为与既有测试不变；若未来转 ≥3 次计划 look/在线监控建议 LDM 并重跑 null 校准。
+- **保留的已知边界**：Python 初始 holdout 32-if-pop>=28 vs C++ 24 的差异保持不变（v6.0 已披露）；`thresholds_checked=False` 仅用于旧 C++ 二进制（新二进制严格比对）。
+
+### 4. 本地验证（实测回填）
+
+- **Quick（`--quick --skip-essence-wars`，`build/release_verify_v61_q1`）**：`RESULT: PASS (35/35 steps green, 0 skipped, 0 warned)`；日志 `build/v61_q1.log`，`summary.json` generated_at `2026-12-29T06:23:43Z`；含 `verideck-cli-scaffold-tests`、`python-replay-bundle-tests`、C++ 构建/CTest 7 套件/54 组单测，全部 PASS。
+- **全量（verify_release.py 无参数，含 Essence-Wars、canonical 基准报告重生成、power calibration full）**：`RESULT: PASS (46/46 steps green, 0 skipped, 0 warned)`；日志 `build/v61_full_final.log`，日志目录 `build/release_verify_v61_final`，`summary.json` generated_at `2026-12-29T06:55:20Z`（最终修复后重跑：verify `--list` 实测 46/38/35 与 runner 一致；scaffold 39 checks；replay 108 checks；全量 canonical 报告已按 v6.1.0 重生成）。
+
+### 5. 独立只读核实与对抗审查
+
+- **只读核实 Round 1**（`verification_v61_round1.md`，230 行）：MIT 标准文本/版权行（choosealicense/OSI/SPDX，A 级）；PEP 639 指出 `license = "MIT"` 需 setuptools>=77.0.3、旧表形式与 classifier deprecated（peps.python.org/pep-0639，A 级）→ 已按建议升级；GitHub 文档指出 Release 与 tag 独立、topics ≤20 个（docs.github.com，A 级）并核对仓库 0 Release/topics 现状；α-spending 学术（Lan-DeMets 1983 DOI 10.1093/biomet/70.3.659，A 级）与 RPC profile 先分段测量建议已吸收。
+- **只读核实 Round 2**（`verification_v61_round2.md`）：独立复核工作树基本 PASS。确认 LICENSE 标准 MIT、PEP 639 元数据与本地 wheel（`verideck-6.1.0`，`License-Expression: MIT`、`License-File: LICENSE`、4 条 Project-URL、LICENSE 入 wheel）、3 个 badge URL HTTP 200、主文档本地链接 0 死链、issue YAML 合规、C++ 11 字段与 Python 逐字段同名同类型、replay 108 checks/topup 44 项通过、性能 2.15×/1.54× 复算一致且未达 2× 如实披露、α-spending 明确未实现、v6.0.0 Release 与 7 个 topics/About 已设置、活动版本串全高 6.1.0 且 `cache_format_version` 保持 4.1.0。指出待闭环：全量 verify 未跑完（当时）、未提交/未推送、canonical 报告头仍 v6.0.0、`--list` 少报 1 步（与对抗审查 P2-1 同源）、SECURITY 兜底/α 文献 inline 引用（已补 DOI 文献）。核实依据含 docs.github.com、peps.python.org/pep-0639、PyPA 与 GitHub/SPDX 公开文档（A 级）。
+- **独立对抗审查 Wave 1**（`adversarial_review_v61_wave1.md`）：结论 **PASS WITH FIXES**（P0=0，P1=0，P2=2，P3=5）；独立复跑 utf8 146 文件 0 错、scaffold 29 checks（修复前）、replay 108 checks、topup 44、SDK 认证 52/52、holdout/perf parity PASS。P2-1 `verify_release.py` `plan_step_names` 漏登 `verideck-cli-scaffold-tests`（导致 `--list` 少 1 步）；P2-2 `init-adapter` 静默覆盖已有 starter、`--out` 指向文件抛 traceback、starter `seed=null` 无容错。**修复**：`plan_step_names` 补步（`--list` 实测 46/38/35）；`init-adapter` 增加覆盖守卫（默认拒绝、`--force` 才覆写）、`--out` 非目录结构化退出 2、starter 对 `seed=null` 容错；`test_cli_scaffold.py` 扩为 **39 checks** 并全过。P3 卫生项同步收口（HANDOVER 当前版本标签、α 文档 44/54 与文献引用、CONTRIBUTING 加 scaffold 测试、NEXT_STEPS bump 后 wheel 复测口径、replay 帮助版本标注统一）。
+- **独立对抗审查 Wave 2**（`adversarial_review_v61_wave2.md`）：结论 **PASS**（P0=0，P1=0，P2=0，P3=2 NIT + 1 历史观察项）。独立实测确认 Wave 1 的 P2-1/P2-2 与五项 P3 全部闭环：`--list` 46/38/35 与 runner/文档一致；`--force` 覆盖守卫默认退出 2 且不覆写、`--out` 非目录结构化退出 2 无 traceback、Python/Node seed=null 容错；`test_cli_scaffold.py` 39 checks、replay 108、topup 44、SDK 认证 52/52、holdout/perf parity 全过；全量 summary 46/46 PASS（06:55:20Z）与 NEXT_STEPS §4 一致；canonical 报告头 v6.1.0 且统计结论未改。残留 NIT：NEXT_STEPS 一处 0x0B 控制字符（已修回 `verify_release.py`）、Node seed=null 断言未覆盖（代码已容错，测试后续补）；历史观察项：REGRESSION 报告 control 行 verdict 标签口径为 v6.0 既有、不阻断。
+
+### 6. 诚实边界与遗留
+
+- C++ e2e **1.54× 未达 2×**（v6.1 复测），剩余杠杆是批量线协议（跨 bridge/双后端/replay 格式），本轮未做；v6.0 与 v6.1 两轮实测数字都保留并注明口径/时间，不择优宣传。
+- α-spending 未实现（仅评估文档），默认统计语义不变；序贯设计仍为 v6.x 候选。
+- `pip install git+https://...` 在推送前只能装到 v6.0.0 旧元数据；v6.1 需推送后复测。
+- `verideck init-adapter` 生成的是自包含占位 starter（需替换 catalog/simulate 为真实确定性模拟器），不是完整游戏实现。
+- GitHub Release `v6.1.0`、topics/license 识别、badge 生效与最终 CI 记录以封版推送后的真实结果回填。
+- 本地无 dotnet SDK/go/rustc/gh：模板真实编译与在线 attestation 仍由 GitHub Actions 完成；C++ 二进制需 CMake 构建（pip 安装态 `cpp_arena=NOT_BUILT` 属预期）。
+
+---
 
 ## 0. 版本快照
 

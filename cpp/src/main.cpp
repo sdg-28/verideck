@@ -104,6 +104,7 @@ void write_patch_verify_json(const std::string& path,
                              uint64_t seed,
                              const PatchVerifyConfig& pvcfg,
                              const PatchVerifyResult& pv,
+                             const PatchThresholds& thresholds,
                              bool baseline_cache_hit) {
     std::ofstream ofs(path);
     if (!ofs.is_open()) throw std::runtime_error("Cannot open output file: " + path);
@@ -150,7 +151,7 @@ void write_patch_verify_json(const std::string& path,
     };
     ofs << "{\n";
     ofs << "  \"mode\": \"patch_verify\",\n";
-    ofs << "  \"verideck_version\": \"6.0.0\",\n";
+    ofs << "  \"verideck_version\": \"6.1.0\",\n";
     ofs << "  \"ruleset_fp\": \"" << json_escape(database_fingerprint(db)) << "\",\n";
     ofs << "  \"rules_file\": \"" << json_escape(rules_path) << "\",\n";
     ofs << "  \"patch_file\": \"" << json_escape(patch_path) << "\",\n";
@@ -167,6 +168,22 @@ void write_patch_verify_json(const std::string& path,
         << ", \"cross_version_games\": " << pv.cross_version_games
         << ", \"exploitability_semantics\": \"empirical_finite_budget_br_lower_bound\""
         << ", \"note\": \"Empirical exploitability is a lower bound under finite search/MCTS budget; 0% does not prove zero theoretical exploitability.\"},\n";
+    // v6.1.0: full 11-field threshold snapshot, mirroring the Python bridge
+    // `thresholds_to_dict` (the two C++-extras keys min_skill_wr / max_card_abs_delta
+    // are intentionally not emitted here).
+    ofs << "  \"thresholds\": {"
+        << "\"max_first_player_dev\": " << thresholds.max_first_player_dev
+        << ", \"abs_max_first_player_dev\": " << thresholds.abs_max_first_player_dev
+        << ", \"max_exploitability\": " << thresholds.max_exploitability
+        << ", \"max_exploit_increase\": " << thresholds.max_exploit_increase
+        << ", \"max_cross_version_exploit\": " << thresholds.max_cross_version_exploit
+        << ", \"cross_version_ci_threshold\": " << thresholds.cross_version_ci_threshold
+        << ", \"cross_version_topup_ci_floor\": " << thresholds.cross_version_topup_ci_floor
+        << ", \"cross_version_topup_target_pairs\": " << thresholds.cross_version_topup_target_pairs
+        << ", \"enable_cross_version_topup\": " << (thresholds.enable_cross_version_topup ? "true" : "false")
+        << ", \"max_otk_rate\": " << thresholds.max_otk_rate
+        << ", \"min_entropy_drop\": " << thresholds.min_entropy_drop
+        << "},\n";
     ofs << "  \"gate_passed\": " << (pv.gate_passed ? "true" : "false") << ",\n";
     ofs << "  \"base_loss\": " << pv.base_loss << ",\n";
     ofs << "  \"patched_loss\": " << pv.patched_loss << ",\n";
@@ -1227,7 +1244,7 @@ int main(int argc, char** argv) {
             }
             std::cout << "  CI GATE         : " << (pv.gate_passed ? "PASS (exit 0)" : "FAIL (exit 2)") << "\n";
             for (const auto& r : pv.gate_reasons) std::cout << "    - " << r << "\n";
-            write_patch_verify_json(out_path, db, rules_path, verify_patch_path, cli_seed, pvcfg, pv, cache_hit);
+            write_patch_verify_json(out_path, db, rules_path, verify_patch_path, cli_seed, pvcfg, pv, pspec.thresholds, cache_hit);
             std::cout << "[Output] Patch verification report written to " << out_path << "\n";
             return pv.gate_passed ? 0 : 2;
         }

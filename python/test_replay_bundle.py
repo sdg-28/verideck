@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.0.0 Replay Bundle (`verideck.replay.v1`) tests.
+VeriDeck v6.1.0 Replay Bundle (`verideck.replay.v1`) tests.
 
 Run: python python/test_replay_bundle.py  (exit 0 = PASS, 1 = FAIL)
 
@@ -313,6 +313,44 @@ def test_cpp_threshold_injection(tmp_dir: Path) -> None:
               f"missing original patch raises explicit error ({str(exc).splitlines()[0]})")
 
 
+def test_cpp_thresholds_block_audit() -> None:
+    # v6.1: C++ report thresholds block -> bundle snapshot, replay audit field-by-field.
+    custom = dict(rb.DEFAULT_THRESHOLDS)
+    custom.update({
+        "max_cross_version_exploit": 0.10,
+        "cross_version_ci_threshold": 0.50,
+        "cross_version_topup_target_pairs": 48,
+        "enable_cross_version_topup": False,
+        "max_otk_rate": 0.25,
+    })
+    rep = _synthetic_report()
+    rep["thresholds"] = dict(custom)
+    b = rb.build_replay_bundle(
+        rep, base_cmd=["cli"], patched_cmd=["cli", "--verify-patch", "p.json"],
+        kind=rb.KIND_CPP, rules_path="rules/core_duel.card", patch_path="p.json",
+    )
+    snap = b["determinism"]["thresholds"]
+    check(snap["cross_version_topup_target_pairs"] == 48 and isinstance(
+        snap["cross_version_topup_target_pairs"], int), "C++ integer threshold preserved")
+    check(snap["enable_cross_version_topup"] is False, "C++ boolean threshold preserved")
+    check(not rb.validate_replay_bundle(b), "C++ thresholds bundle validates")
+
+    # Matching replayed report passes; one mutated value fails on the right field.
+    ok, diffs = rb.compare_thresholds(snap, dict(custom), tolerance=rb.DEFAULT_TOLERANCE)
+    check(ok and not diffs, "matching C++ thresholds compare equal")
+    drifted = dict(custom, cross_version_ci_threshold=0.62)
+    bad, diffs = rb.compare_thresholds(snap, drifted, tolerance=rb.DEFAULT_TOLERANCE)
+    check(not bad and any("ci_threshold" in d["field"] for d in diffs),
+          "mutated C++ ci_threshold flagged by compare_thresholds")
+    absent, diffs = rb.compare_thresholds(snap, None, tolerance=rb.DEFAULT_TOLERANCE)
+    check(absent and not diffs, "old binary without thresholds block skips audit (not a failure)")
+    missing_key = dict(custom)
+    del missing_key["max_otk_rate"]
+    miss, diffs = rb.compare_thresholds(snap, missing_key, tolerance=rb.DEFAULT_TOLERANCE)
+    check(not miss and any("max_otk_rate" in d["field"] for d in diffs),
+          "missing C++ threshold key flagged as absent")
+
+
 # --------------------------------------------------------------------------- #
 # Provenance / attestation record
 # --------------------------------------------------------------------------- #
@@ -600,6 +638,15 @@ def test_cpp_bundle(tmp_dir: Path) -> None:
         return
 
     cpp_report = json.loads(probe.read_text(encoding="utf-8"))
+    # v6.1: the C++ verify-patch report records the full 11-field threshold snapshot.
+    rep_thr = cpp_report.get("thresholds")
+    check(isinstance(rep_thr, dict), "real C++ report emits a thresholds block")
+    if isinstance(rep_thr, dict):
+        check(set(rep_thr) == set(rb.THRESHOLD_FIELDS),
+              "C++ thresholds block carries exactly the 11 Python snapshot keys")
+        thr_ok, thr_diffs = rb.compare_thresholds(
+            rb.DEFAULT_THRESHOLDS, rep_thr, tolerance=rb.DEFAULT_TOLERANCE)
+        check(thr_ok, f"default C++ thresholds match snapshot (diffs={thr_diffs})")
     cpp_bundle = rb.build_replay_bundle(
         cpp_report,
         base_cmd=[str(cli)], patched_cmd=[str(cli), "--verify-patch", str(patch_file)],
@@ -612,6 +659,8 @@ def test_cpp_bundle(tmp_dir: Path) -> None:
     result = rb.replay_bundle(cpp_bundle, timeout=180)
     check(result["passed"], f"C++ replay consistent (diffs={result['differences']})")
     check(result["exit_code_ok"], f"C++ exit code matches (rc={result['exit_code']})")
+    check(result["thresholds_checked"], "replayed C++ report records a thresholds block")
+    check(result["thresholds_matches"], f"replayed C++ thresholds match bundle (diffs={result['thresholds_differences']})")
     print(f"[INFO] cpp live replay: {result['elapsed_s']}s, verdict={'PASS' if result['exit_code']==0 else 'FAIL'}")
 
 
@@ -694,6 +743,7 @@ def main() -> int:
     test_thresholds_snapshot()
     test_thresholds_tamper()
     test_cpp_threshold_injection(tmp_dir)
+    test_cpp_thresholds_block_audit()
     test_provenance_record()
     test_provenance_cli(tmp_dir)
     test_argv_and_witness_derivation(tmp_dir)

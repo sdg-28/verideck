@@ -1,8 +1,14 @@
 # Auto-Balancer Performance Optimization Report
 
 **Scope:** `python/external_auto_balance.py` (Universal External-Engine Multi-Objective Auto-Balancer)
-**Repository:** `D:\Workspace\VeriDeck` · **HEAD:** `9b93130` (frozen v5.2.0 baseline) · **After:** current working tree (v6.0.0)
+**Repository:** `D:\Workspace\VeriDeck` · **HEAD:** `9b93130` (frozen v5.2.0 baseline) · **After:** working tree as measured for v6.0.0
 **Runtime:** Python 3.13.16 · Windows 11 10.0.26300 · AMD Ryzen 9 8945HX (16C/32T) · **workers=4** · machine idle during measurement
+
+> **Historical note:** Sections §1–§6 record the v6.0.0 on-site measurements as originally run
+> (Mock 2.44×, C++ 1.35×) and the v6.0 preliminary reading. They are retained for traceability
+> and do **not** reflect the latest v6.1 re-measurement. **v6.1 re-measurement & corrected
+> bottleneck: see §9** (latest 3-rep: Mock 2.15×, C++ 1.54×; the v6.0 "child-compute-bound"
+> claim is corrected in §9.3 to a sync per-match RPC round-trip bottleneck).
 **Owned deliverables (only writable files under this task):**
 - `python/external_auto_balance.py`
 - `benchmarks/run_auto_balance_speedup.py` (reproducible isolated before/after benchmark)
@@ -24,13 +30,17 @@ attributed to `external_auto_balance.py`; §4 lists only the changes made in tha
 
 ## 1. Bottom line
 
-End-to-end, isolated baseline (frozen HEAD `9b93130`, v5.2.0) vs current working tree
-(v6.0.0), 3 repetitions each, median reported:
+> **v6.1 re-measurement & corrected bottleneck: see §9** (latest 3-rep: Mock 2.15×, C++
+> 1.54×; the v6.0 "child-compute-bound" characterization below is superseded by the §9.3
+> corrected analysis). The numbers in this §1 are the v6.0.0 on-site run.
+
+End-to-end, isolated baseline (frozen HEAD `9b93130`, v5.2.0) vs working tree as measured
+for v6.0.0, 3 repetitions each, median reported:
 
 | Workload | Before median | After median | Speedup | Target (mock ≥2×) |
 |---|---:|---:|---:|:---:|
 | Mock Python stdio arena (1-D, reference ON) | 25.50 s | 10.45 s | **2.44×** | **Yes (within 2–4×)** |
-| C++20 arena binary (2-D, reference ON) | 15.88 s | 11.75 s | **1.35×** | Secondary, compute-bound (not targeted) |
+| C++20 arena binary (2-D, reference ON) | 15.88 s | 11.75 s | **1.35×** | Secondary, not targeted (v6.0 preliminary reading; bottleneck re-attributed in §9.3) |
 
 Raw per-rep times (s):
 
@@ -39,11 +49,15 @@ Raw per-rep times (s):
 | Mock | 25.377, 25.664, 25.499 | 10.446, 10.363, 10.672 |
 | C++ | 15.743, 15.878, 19.236 | 10.449, 12.036, 11.753 |
 
-**Assessment.** On the Python stdio fixture the optimized path runs at **2.44× the frozen
-baseline**, meeting the 2–4× target. The C++ binary is child-compute-bound and reaches
-**1.35×**; the pool spawn/dispatch overhead it avoids is a small share of its wall time.
+**Assessment (v6.0 preliminary reading, superseded by §9.3).** On the Python stdio fixture the
+optimized path ran at **2.44× the frozen baseline**, meeting the 2–4× target. The C++ binary
+was provisionally described as child-compute-bound, reaching **1.35×**; the v6.1 profile
+(§9.2–§9.3) shows the standalone demo engine runs a match in ~0.06 ms and the residual is the
+per-match sync RPC round-trip, not child compute. The pool spawn/dispatch overhead avoided is a
+small share of the C++ wall time.
 Per the task contract, results are reported honestly: no match was removed, no
-statistical口径 was changed, and the residual bottlenecks are documented in §6.
+statistical口径 was changed, and the residual bottlenecks are documented in §6 (with the §6.3
+C++ attribution corrected in §9.3).
 
 Statistical output is **bit-for-bit identical** before vs after (§5): the parity suite
 reports 0 fatal diffs on both fixtures, and two consecutive optimized runs are identical.
@@ -191,9 +205,10 @@ frozen HEAD baseline JSONs.
    command at construction; every new parameter vector needs a fresh engine child. The cache
    only deduplicates repeated/shared commands. Reducing per-child spawn cost further would
    require bridge-side changes (e.g. a relaunching persistent fleet), out of scope here.
-3. **The C++ binary is child-compute-bound.** Per-match C++ combat dominates; pool spawn and
-   dispatch overhead are a small share, so reuse/dispatch optimization barely moves wall time
-   (1.35×, within measured variance).
+3. **The C++ binary is not child-compute-bound (corrected in v6.1, see §9.2–§9.3).** The
+   standalone demo engine runs a match in ~0.06 ms; the residual is the per-match sync
+   RPC round-trip over ~63 k matches. Pool spawn and dispatch overhead are a small share;
+   reuse/dispatch optimization moves wall time only modestly (1.54× in the v6.1 re-measure).
 4. **Evaluation cache is largely redundant with `seen_keys`** within Stage 1; Stage 2/3 use
    disjoint seeds and cannot reuse Stage-1 snapshots.
 5. **Timing noise.** The C++ after series includes one 12.04 s rep; the C++ before series
@@ -245,3 +260,83 @@ Artifacts land under `build/perf_baseline/` (gitignored, temporary):
   the working tree reports `6.0.0`; version strings are excluded from parity by the
   comparator (see §5.1), and `[parity] pass=3 skip=0 fail=0` was re-confirmed. No
   git commit/tag/push is performed by the benchmark task itself.
+
+---
+
+## 9. v6.1.0 re-measurement and residual profile
+
+### 9.1 Re-measured isolated baseline (3 reps, median, workers=4)
+
+Re-run after the v6.1 thresholds-block change (C++ `verify-patch` report snapshot; no
+statistical/RNG/dispatch change). Frozen baseline is still `HEAD` v5.2.0; after is the
+current working tree.
+
+| Workload | Before median | After median | Speedup | Reps (before / after, s) |
+|---|---:|---:|---:|---|
+| Mock Python stdio arena | 26.92 s | 12.51 s | **2.15×** | 26.918, 27.726, 26.281 / 12.511, 12.113, 12.535 |
+| C++20 arena binary | 16.33 s | 10.57 s | **1.54×** | 16.328, 16.754, 16.293 / 10.569, 10.996, 10.116 |
+
+Micro-pool construction control:
+
+| Workload | Before construct | After construct | Construct speedup |
+|---|---:|---:|---:|
+| Mock | 0.776 s | 0.276 s | **2.81×** |
+| C++ | 0.176 s | 0.055 s | **3.20×** |
+
+The harness reports `parity_diffs=3` on both fixtures; those three are the version-string
+fields (`version`, `bridge_version`, `verideck_version`: `5.2.0` vs current), which the
+dedicated parity suite excludes as non-statistical. `test_auto_balance_perf_parity.py`
+reports `[parity] pass=3 skip=0 fail=0`.
+
+### 9.2 After-phase decomposition (C++ arena, one instrumented run)
+
+Instrumented the after-phase `run_external_auto_balance` (same fixed seeds/kwargs as the
+harness; `workers=4`). Wall-time split:
+
+| Stage | Time | Notes |
+|---|---:|---|
+| Total e2e | 12.081 s | one instrumented sample |
+| `evaluate_external_snapshot` calls | 8.961 s | 26 snapshots, median 0.334 s |
+| `simulate_batch` wall (inside snapshots) | 9.335 s | 2652 batches, **63,236 matches**, 23.8 matches/batch avg |
+| Fresh pool spawns | 1.020 s | 18 distinct commands, median 0.056 s |
+| Other (balancer Python / numpy / audit / report) | 2.100 s | residual |
+
+Single-match micro-breakdown on the C++ arena (60–80 match samples):
+
+| Component | Per match |
+|---|---:|
+| Engine compute (raw binary, pre-built lines) | **0.06 ms** |
+| Parent RPC wait (pipe round-trip + reader wakeup) | 0.182 ms |
+| JSON encode (`dumps`, compact separators) | 0.025 ms |
+| JSON decode (`loads`) | 0.017 ms |
+| Pure Python serialization micro-bench | dumps 0.006 ms / loads 0.003 ms |
+
+### 9.3 Corrected residual analysis
+
+The v6.0 note §6.3 described the C++ fixture as "child-compute-bound". The v6.1 profile
+corrects that: **the standalone C++ demo engine per match is ~0.06 ms and is not the
+bottleneck.** The C++ arena binary is a dependency-free demo (`examples/cpp_stdio_arena/
+arena_server.cpp`, links no `verideck_core`); the harness does not exercise the verideck
+MCTS core in this workload.
+
+The residual after-phase cost is the **sync JSON-Lines per-match process round-trip** over
+~63 k matches: one request line written + flushed, one reply line read through the
+background reader thread, per match, per adapter. JSON encode/decode and object churn are
+measured at microseconds; the ~0.18 ms per-match wait is Windows pipe round-trip latency
+plus thread/queue scheduling, which cannot be removed in the bridge alone.
+
+### 9.4 What was and was not changed for v6.1 perf
+
+- **No additional bridge/balancer dispatch change landed this round.** The v6.0 persistent
+  pool cache, Stage-1 evaluation cache, parallel worker spawn, and chunk dispatch remain
+  the owned-code optimizations; the v6.1 change set was the C++ threshold-snapshot block
+  (statistically inert).
+- **Why the C++ fixture does not reach 2× from the owned side.** The remaining lever is a
+  batch wire protocol (several requests per write, several replies per read), which would
+  have to be implemented on both the bridge and every engine backend (the demo arena and
+  the Python mock), and would touch the replay JSON-Lines contract. That is outside this
+  subtask's writable scope and the frozen replay format; it is listed as a future option,
+  not implemented here.
+- **Honest status:** C++ e2e **1.54×** (target 2× not met in this scope); mock **2.15×**;
+  pool construction **3.20×** on C++. No match was removed, no search budget, RNG order,
+  threshold, or output field was relaxed to gain time; parity stays `pass=3 fail=0`.

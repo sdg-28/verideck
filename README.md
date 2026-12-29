@@ -1,4 +1,8 @@
-# VeriDeck v6.0.0 — Automated Balance Regression Testing for Competitive Games
+# VeriDeck v6.1.0 — Automated Balance Regression Testing for Competitive Games
+
+![CI](https://github.com/sdg-28/verideck/actions/workflows/verideck-ci.yml/badge.svg?branch=main)
+![Release](https://img.shields.io/github/v/release/sdg-28/verideck)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 
 **面向对抗类游戏的自动化平衡回归测试基础设施（C++20 + Python）：在 CI 阶段通过多样化策略搜索（MAP-Elites）与红队反制（Best-Response PSRO）主动发现失衡组合、录制可复现反例见证并阻止失衡补丁合并。**
 
@@ -22,8 +26,9 @@
 | **真实开源卡牌对战引擎 Essence-Wars 0.12.0** (v5.0.0) | **首个第三方真实引擎接入** | `examples/essence_wars_stdio_server.py` 以零核心改动接入 `verideck.sim.v1`（12 个真实牌组为 catalog，`build_size=1`）；`verideck doctor` 6/6 PASS、真实牌组遥测审计与真实规则/策略门禁实测见 `docs/ESSENCE_WARS_INTEGRATION.md` 与 `benchmarks/ESSENCE_WARS_CASE_STUDY_REPORT.md`（诚实地界见下） |
 | **Sequential Power-Aware Cross-Version Top-up** (v5.1.0) | **门禁统计功效修复** | `Cross-Version Meta Break` 初始 Hold-out（C++ 固定 24 对；Python 24 对，`pop_size>=28` 时 32 对）若 `ci_low∈[0.42,0.54]` 且因果/可利用度条件已满足，则追加独立种子批次至 96 对后池化重算并重新判定（单冠军、一次性、不放松 `0.54` 阈值、不二次追加；C++/Python 同步，阈值可配置）；非严格 group-sequential 矫正，详见条目 21 与诚实边界 |
 | **可重放交付层 `verideck.replay.v1`** (v5.2.0 / v6.0.0) | **可信交付 / 可重放审计** | 一道门禁的每次调用可由自描述 Replay Bundle 重建：种子、解析后预算（含 named tier/adaptive）、**完整 11 字段阈值快照与重放自动透传**、base/patched 引擎命令、确定性见证与期望判定；`python python/replay_bundle.py validate|replay` 一键重放并逐字段比对（容差 `1e-9`，exit 0 一致 / 2 不一致 / 1 错误）；`external_sim_bridge.py --replay-bundle-out` 在门禁运行时直接产出并挂接 HTML `06 / Replay Bundle` 区块；可选 out-of-band GitHub OIDC provenance（`provenance-attach`/`verify-provenance` 0/3/1，`replay --require-provenance`）；**诚实边界**：内容摘要防意外漂移；attestation 仅证明 bundle 字节来自该仓库 workflow，不内嵌签名，不证明门禁逻辑/引擎/补丁无误；跨平台/跨版本浮点漂移可致合法不一致（详见 `docs/REPLAY_BUNDLE.md`、`docs/REPLAY_PROVENANCE.md`） |
-| **跨平台发布回归 + Replay 重放链** (v5.2.0 / v6.0.0) | **一键验收 / CI 可复现** | `scripts/verify_release.py`（`--quick` 37 步含 Essence-Wars 3 步；`--skip-essence-wars` 34 步；全量 45 步；`--list`/`--log-dir`；`summary.json` `verideck.release_verify.v1`）+ `verify_release.ps1` 薄封装 + `python/check_utf8.py`；`python/test_replay_bundle.py` **96 checks**（阈值全透传/非默认阈值 e2e + provenance + external mock 生成→validate→replay CONSISTENT + C++ live replay PASS）；GitHub Actions 4 jobs（ubuntu+windows quick、nightly/手动全量、C#/Go/Rust 模板真编译、provenance attestation），详见 `docs/CI.md` |
+| **跨平台发布回归 + Replay 重放链** (v5.2.0 / v6.0.0) | **一键验收 / CI 可复现** | `scripts/verify_release.py`（`--quick` 38 步含 Essence-Wars 3 步；`--skip-essence-wars` 35 步；全量 46 步；`--list`/`--log-dir`；`summary.json` `verideck.release_verify.v1`）+ `verify_release.ps1` 薄封装 + `python/check_utf8.py`；`python/test_replay_bundle.py` **108 checks**（阈值全透传/非默认阈值 e2e + provenance + external mock 生成→validate→replay CONSISTENT + C++ live replay PASS）；GitHub Actions 4 jobs（ubuntu+windows quick、nightly/手动全量、C#/Go/Rust 模板真编译、provenance attestation），详见 `docs/CI.md` |
 | **统计可信层 + 门禁语义拆分 + SDK 认证 + 性能** (v6.0.0) | **统计复核 / 合规 / 性能** | 扩大 Null FPR / power calibration（38 个零效应臂、40,000 reps，所有配置 Wilson 95% 上界 ≤3.7% → 固化经验校准并如实声明非解析 α 控制）；C++/Python holdout parity 逐字段测试与阈值边界翻转测试（0.54 / 0.08 / 0.12 / z=2.0）；`gate_passed` 保留为合取，新增 `absolute_health_gate_passed`/`relative_regression_gate_passed`；SDK 合规报告与 SVG 徽章（`verideck.sim.v1 compliant`）；`SubprocessSimPool` 并行 spawn + chunk 派发 + `external_auto_balance.py` 持久池/评估缓存（mock 端到端 **2.44×**、逐位一致 diff=0；C++ 计算密集型 1.35× 如实披露；`benchmarks/AUTO_BALANCE_PERFORMANCE_REPORT.md`） |
+| **开源采用层 + 首用体验 + 技术遗留收口** (v6.1.0) | **开源合规 / 首用 / 回放** | MIT License（`LICENSE`）+ PEP 639 `license = "MIT"` / `license-files` + `[project.urls]`；README 顶部 CI / Release / Python badges + 安装章节 + 英文 `README.en.md` + `CONTRIBUTING.md` / `SECURITY.md` / issue forms；`verideck init-adapter --lang python|node --out DIR` 脚手架（`test_cli_scaffold.py` 39 checks）；C++ `verify-patch` 报告回写 11 字段 `thresholds` 块并与 Python 同口径回放比对（`test_replay_bundle.py` **108 checks**；旧二进制缺块记 `thresholds_checked=False`）；v6.1 性能复测 Mock **2.15×** / C++ **1.54×**（未达 2× 如实披露；profile 更正瓶颈为同步逐场 RPC，非引擎计算）；α-spending 仅评估文档（默认行为不变） |
 
 > **边界与局限声明（Honest Scope & Limitations）**：
 > 1. **经验可利用度是有限预算下界**：报告中的 `Empirical Exploitability (Finite-Budget BR Lower Bound)` 取决于具体的搜索种群、代数、PSRO 轮数、MCTS 迭代次数与 Hold-out 局数（详见 JSON/PR 报告中的 `search_budget` 字段）；`0.0%` 仅表示在给定预算内未搜出显著克制策略，**不等同于博弈论意义下证明零可利用度**。
@@ -136,6 +141,52 @@
    - **AutoBalance 性能**：`external_auto_balance.py` 持久命令键控池缓存（跨 Stage1→2→3）+ Stage-1 评估缓存；`SubprocessSimPool` 并行 worker spawn + `simulate_batch` 按 worker 连续分块直调（异常 join 后重抛不关闭池）。冻结 HEAD v5.2.0 隔离基线、3 reps 中位（workers=4）：mock **25.499→10.446 s（2.44×，逐位 diff=0）**；C++ 计算密集型 15.878→11.753 s（**1.35×**，未达 2× 如实列为次要结果）；微池构造 mock 2.88×/cpp 3.87×；`benchmarks/AUTO_BALANCE_PERFORMANCE_REPORT.md` 与 `test_auto_balance_perf_parity.py`（pass=3）。**诚实边界**：逐位一致仅排除 `elapsed_s` 与 after-only 非统计新字段；剩余瓶颈为父进程序列化/C++ 对局计算。
    - **版本对齐与 SemVer 6.0.0 理由**：全仓 `6.0.0`，`cache_format_version` 保持 `4.1.0`。公共 API 边界见 `docs/NEXT_STEPS.md` §0（线协议+SDK / Replay schema / CLI 退出码 / doctor 认证契约 / 公开基准场景与报告字段 / verify 步骤）；三处不兼容变动：① Replay schema 要求 `determinism.thresholds` 全部 11 字段且 `additionalProperties:false`，v5.2.0 默认 5 键阈值快照（缺 6 个必填字段）的旧 bundle 校验不再通过；② 场景 key `control_same_rules` 无别名改名；③ `doctor` 新增 robustness 探针收紧默认合规口径。按 SemVer 2.0.0 §8 判定 **MAJOR**；统计阈值/门禁数值/线协议 required 字段未改。独立对抗审查与只读核实 round2 见 `docs/NEXT_STEPS.md` §5/§6。
 
+## 安装
+
+### 环境要求
+
+- **Python ≥ 3.10**，依赖 `numpy>=1.24`、`scipy>=1.10`（`pip install .` 自动安装）。
+- **C++ 引擎与 CTest 用例**（可选）：需要 CMake 与 C++20 编译器，见下方「快速开始」第 1 步；仅使用 Python CLI / 外部模拟器桥接时无需编译 C++。
+- **Node.js**（可选）：仅运行 Node/TypeScript 外部模板时需要。
+
+### 从源码安装（开发者推荐）
+
+```bash
+git clone https://github.com/sdg-28/verideck.git
+cd verideck
+pip install .
+```
+
+### 从 Git 直接安装
+
+```bash
+pip install git+https://github.com/sdg-28/verideck.git
+```
+
+### 验证安装
+
+```bash
+verideck version
+verideck --help
+```
+
+从零编写外部模拟器前，可先用脚手架生成可运行的 starter（`--lang python|node`），再用 doctor 校验：
+
+```bash
+verideck init-adapter --lang python --out ./my-adapter
+verideck doctor --cmd "python ./my-adapter/adapter_server.py"
+```
+
+默认不会覆盖已存在的 starter（加 `--force` 才覆写）；`--out` 指向已存在文件时退出码 2。
+
+### 安装边界（如实说明）
+
+- pip 包仅包含 Python CLI 与 Python 模块；C++ 二进制、SDK 模板、benchmark 脚本与规则样例随仓库 checkout 提供，不随 pip 包分发。
+- 在未编译 C++ 的环境中，`verideck version` 对 `cpp_arena` 显示 `NOT_BUILT` 属正常；编译 C++ 后请在仓库 checkout 内运行。
+- 对接任意外部战斗模拟器时，优先在仓库 checkout 下使用 `verideck doctor`、`verideck gate` 等子命令。
+
+本项目以 **MIT License** 发布，详见 [`LICENSE`](LICENSE)；英文入口见 [`README.en.md`](README.en.md)，贡献指南见 [`CONTRIBUTING.md`](CONTRIBUTING.md)，安全策略见 [`SECURITY.md`](SECURITY.md)。
+
 ## 快速开始
 
 ### 1. 编译 C++ 引擎（含 `verideck_capi` 动态库）并运行 7 个子系统 CTest（54 组 Release 单元测试）
@@ -217,7 +268,7 @@ python benchmarks/run_essence_wars_case_study.py --workers 2   # 全量 -> bench
 ### 7.2 发布前一键回归（v6.0.0：跨平台 Python 执行图 + PowerShell 薄封装）
 
 ```bash
-# 跨平台（Linux/macOS/Windows 同一执行图，CI 亦调用它）——快速档 37 步（含 3 个 Essence-Wars 步骤；CI 用 --skip-essence-wars 为 34 步 + 全新 build/ 触发的条件步骤 cmake-configure）/ 全量 45 步
+# 跨平台（Linux/macOS/Windows 同一执行图，CI 亦调用它）——快速档 38 步（含 3 个 Essence-Wars 步骤；CI 用 --skip-essence-wars 为 35 步 + 全新 build/ 触发的条件步骤 cmake-configure）/ 全量 46 步
 python scripts/verify_release.py --quick
 python scripts/verify_release.py                       # 全量：追加工作台 live、8 场景回归、5-seed 消融、LoCM、实战演练、历史回放、Essence-Wars 案例、Power Calibration 并重生成 canonical 报告
 python scripts/verify_release.py --list --quick        # 只打印执行图，不执行
@@ -239,7 +290,7 @@ python python/replay_bundle.py validate bundle.json     # schema + bundle_id 摘
 python python/replay_bundle.py replay bundle.json --out replay_result.json   # 重建同一门禁调用并逐字段/见证/退出码比对（0 一致 / 2 不一致 / 1 错误）
 python python/replay_bundle.py verify-provenance bundle.json   # 0 已验证 / 3 跳过（无 gh/无记录）/ 1 失败；本地无 gh 不阻塞 replay
 python python/verideck_cli.py replay replay bundle.json # 统一 CLI 入口
-python python/test_replay_bundle.py                     # 96 项检查（阈值全透传/非默认阈值 e2e + provenance + external 端到端与 C++ live replay）
+python python/test_replay_bundle.py                     # 108 项检查（阈值全透传/非默认阈值 e2e + provenance + external 端到端 + C++ thresholds 回写/live replay）
 python python/replay_bundle.py provenance-attach bundle.json --provenance-scheme github-artifact-attestation --attestation-file <expected.jsonl>   # 可选：附加外部 attestation 记录（详见 docs/REPLAY_PROVENANCE.md）
 # 非默认阈值透传示例
 echo '{"cross_version_ci_threshold": 0.50, "max_otk_rate": 0.25}' > thresholds.json
@@ -288,3 +339,4 @@ python python/analyze_report.py sv_rule_sweep.json
 - [x] **v5.1.0**：**方向 E Sequential Power-Aware Cross-Version Top-up**（`ci_low∈[0.42,0.54]` 单冠军一次性增补至 96 对池化重算，C++/Python 同步，不放松 0.54；新增阈值字段/审计字段/CLI 开关/54 组单测）+ 方向 A（Node SDK 导出 `validateMatchResult`、模板复用、`sim_protocol --check-templates` 4 模板↔schema 静态断言）+ 方向 D（`--report-out` `~` 展开、适配器 `seed_str` 与 random 确定性自测）+ 方向 B（`scripts/verify_release.ps1` 一键回归、CI 新增步骤；远端 CI 因无 remote 未实跑如实披露）；SemVer MINOR；全仓版本对齐 `5.1.0`
 - [x] **v5.2.0（产品里程碑 v6.0-alpha 可信交付层，SemVer MINOR）**：**Replay Bundle `verideck.replay.v1`**（schema/生成器/校验/一键重放/HTML 区块/external 与 C++ 双路径/45 项测试/规范文档，不改既有统计数值）+ **跨平台发布回归**（`scripts/verify_release.py` 统一执行图、`.ps1` 薄封装、`check_utf8.py`）+ **CI 重写与 GitHub 首次实跑**（`sdg-28/verideck` public，ubuntu-latest + windows-latest 同图，修复 `analyze_report.py` 既有 `NameError`）+ **Power Calibration 基准**（`benchmarks/POWER_CALIBRATION_REPORT.md`，2,000 次零效应蒙特卡洛）+ 全仓版本对齐 `5.2.0`；核实报告与对抗审查记录见 `docs/NEXT_STEPS.md`
 - [x] **v6.0.0（统计可信层 + Replay 可信度 + CI 工程 + SDK 认证 + 性能 + 版本收口，SemVer MAJOR）**：见条目 23——扩大 Null FPR/power calibration（38 零效应臂、40,000 reps，Wilson 上界 ≤3.7% → 固化经验校准，非解析 α 控制）；C++/Python holdout parity 逐字段测试 + 0.54/0.08/0.12/z=2.0 边界翻转测试；`control_same_rules` → `control_identical_rules_absolute_health` 并拆分绝对/相对门禁字段；Replay 11 阈值透传 + 可选 provenance（96 checks）；CI 4 jobs（双平台 quick、nightly/手动全量、C#/Go/Rust 模板真编译、provenance attestation）；SDK `verideck.sim.v1 compliant` 认证报告/SVG 徽章（52/52）；auto_balance 持久池缓存 + 并行 spawn/chunk（mock 2.44×/C++ 1.35×，逐位 diff=0）；全仓版本对齐 `6.0.0`、canonical 报告重生成、本地全量 verify 45/45 PASS；独立对抗审查 Wave1/Wave2 与只读核实 round1/round2 见 `docs/NEXT_STEPS.md` §5/§6
+- [x] **v6.1.0（开源采用层 + 首用体验 + 技术遗留收口，SemVer MINOR）**：见条目 24 / `docs/NEXT_STEPS.md` v6.1.0 节——MIT LICENSE + PEP 639 元数据 + badges + 英文 README + CONTRIBUTING/SECURITY/issue 模板；干净 venv `pip install .` / `pip install git+https://github.com/sdg-28/verideck.git` 实测 + `verideck version`/`--help`；`verideck init-adapter` Python/Node 脚手架（39 checks）；C++ `verify-patch` 报告回写 11 字段 thresholds 块（回放 108 checks，旧二进制缺块 `thresholds_checked=False`）；C++/Python 性能 v6.1 复测 Mock 2.15× / C++ 1.54×（profile 更正瓶颈为同步 JSON-Lines 逐场 RPC，未实现批量协议，如实未达 2×）；α-spending 仅评估文档不实现（默认行为/既有测试不变）；全仓版本 `6.1.0`、`verify_release.py` 新增 `verideck-cli-scaffold-tests` 步（全量 46 步 / quick 38 步 / skip-EW 35 步）

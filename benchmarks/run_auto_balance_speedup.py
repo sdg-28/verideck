@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck end-to-end speedup benchmark: frozen HEAD v5.2.0 baseline vs current v6.0.0 tree.
+VeriDeck end-to-end speedup benchmark: frozen HEAD v5.2.0 baseline vs current v6.1.0 tree.
 
 **Baseline isolation.** The "before" phase runs the pristine `git show HEAD` copies of
 `external_auto_balance.py`, `external_sim_bridge.py`, `pr_comment.py` frozen under
