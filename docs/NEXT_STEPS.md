@@ -5,6 +5,7 @@
 ## v6.2.0（2026-12-30，SemVer MINOR：批量 JSON-Lines RPC + 能力协商 + 路线图）
 
 - **发布版本**：`v6.2.0`（SemVer 2.0.0 §7 MINOR：线协议能力标签与批量 op 为后向兼容新增，未声明能力的适配器行为不变；默认阈值/`gate_passed` 语义/`cache_format_version=4.1.0` 不变）
+- **提交 / 标签**：release commit `5eb1a2f`（完整 `5eb1a2fe993b70dd42bbbcabf04f4244278a81c6`）；annotated tag `v6.2.0`（tag object `de4b4cd` → commit `5eb1a2f`）；GitHub Release id `503946747`（https://github.com/sdg-28/verideck/releases/tag/v6.2.0 ，target `5eb1a2f`）；`main` 与 tag 已 `git push origin`。
 - **基线**：v6.1.0（HEAD `c746aa9`，tag `v6.1.0`）
 - **仓库 / 分支**：`https://github.com/sdg-28/verideck` `main`
 - **验证入口**：`python scripts/verify_release.py`（全量 **47** 步；`--quick` **39** 步；`--skip-essence-wars` **36** 步；新增 `batch-rpc-tests`）
@@ -32,7 +33,8 @@
 - **只读核实 Round 2**：独立复核 **PASS**（报告 `verification_v7_round2.md`）：三档计数、summary 47/47、性能数字与 §10 一致、bridge/适配器/schema/版本常量与 Wave1 修复均核实；观察项（C++ 批量单帧异常边界、历史报告标题、四舍五入口径）已在本节与 ROADMAP 注明。外部文献补充 RFC 9113 HTTP/2 多路复用（A 级，rfc-editor.org）佐证通道复用摊薄往返机理。
 - **独立对抗审查 Wave 2**（`adversarial_review_v62_wave2.md`）：结论 **PASS**（0 BLOCKER / 0 MAJOR / 2 MINOR / 6 NIT）。已闭环 w1-3/4/6/7/8/9/10；部分闭环 w1-1（mock 全路径、LoCM 单局路径本轮补 `resolve_request_seed`）、w1-5（由 parity 套件覆盖）；w1-2（LoCM/Essence 批量对等自动化）仍记录为后续项。w2-1 LoCM 单局 seed_str 已修；w2-4/w2-5/w2-6 文档 NIT 已同步。
 - **外部核实**：见 §5（Round 1 已完成；Round 2 见下）。
-- **GitHub Actions / Release / 推送后复测**：待 push 后回填。
+- **GitHub Actions 实跑（commit `5eb1a2f`，2026-12-30，API 复核）**：push `main` run [`52756543305`](https://github.com/sdg-28/verideck/actions/runs/52756543305) **success**（updated 13:14:01Z）；push tag `v6.2.0` run [`52756555274`](https://github.com/sdg-28/verideck/actions/runs/52756555274) **success**（updated 13:13:40Z）。tag run jobs：Quick release verification `ubuntu-latest` 成功（13:08:52→13:12:42）、`windows-latest` 成功（13:08:46→13:13:40）、Compile & doctor polyglot templates (C# / Go / Rust) 成功（39s）、Replay bundle provenance attestation 成功（24s）、Full release verification 仅 nightly/manual 触发（skipped）；artifacts：`release-verify-ubuntu-latest` 75,947 B、`release-verify-windows-latest` 77,363 B、`template-compile-Linux` 3,790 B、`provenance-attest-52756555274` 15,533 B。main run 同样 4 jobs 成功（quick ubuntu/windows、模板编译、attestation），artifacts 75,949 / 77,382 / 3,791 / 15,502 B。
+- **推送后 `git+https` 复测**：本地 Windows 全新 venv `build/venv_v62_postpush`，`pip install --no-deps git+https://github.com/sdg-28/verideck.git` rc=0；`pip show verideck` → `Version: 6.2.0`、`License-Expression: MIT`；安装态 `verideck version` → `VeriDeck v6.2.0 | verideck_cli=NOT_BUILT | cpp_arena=NOT_BUILT`（rc=0）。云主机 Linux 复测未在本轮重做（CI ubuntu-latest 已实跑成功），不虚报。
 
 ### 4. 诚实边界与遗留
 
