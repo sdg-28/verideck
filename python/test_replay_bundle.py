@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.1.0 Replay Bundle (`verideck.replay.v1`) tests.
+VeriDeck v6.2.0 Replay Bundle (`verideck.replay.v1`) tests.
 
 Run: python python/test_replay_bundle.py  (exit 0 = PASS, 1 = FAIL)
 

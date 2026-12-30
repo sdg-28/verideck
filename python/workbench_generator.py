@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.1.0 Interactive Local Balance Workbench Generator (Decision-First, Zero-CDN, Single-File HTML).
+VeriDeck v6.2.0 Interactive Local Balance Workbench Generator (Decision-First, Zero-CDN, Single-File HTML).
 
 Combines VeriDeck's JSON/CSV artifacts into a self-contained interactive HTML/JS
 workbench for game designers and balance engineers:
@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
-WORKBENCH_VERSION = "6.1.0"
+WORKBENCH_VERSION = "6.2.0"
 
 
 def _safe_int(raw: Any, default: int = 0) -> int:

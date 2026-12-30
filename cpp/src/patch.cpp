@@ -28,7 +28,7 @@ using verideck::core::json_escape_str;
 constexpr uint32_t kMaxTopupTargetPairs = 1024u;
 
 constexpr const char* kSnapshotCacheFormatVersion = "4.1.0";  // serialization format unchanged since 4.1.0
-constexpr const char* kSnapshotEngineVersion = "6.1.0";
+constexpr const char* kSnapshotEngineVersion = "6.2.0";
 
 std::string weights_fingerprint(const HeuristicWeights& w) {
     std::ostringstream oss;

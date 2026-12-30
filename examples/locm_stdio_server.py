@@ -32,6 +32,20 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
+def resolve_request_seed(req: Dict[str, Any]) -> int:
+    """Exact `seed_str` wins over potentially lossy JSON number `seed` (v6.2.0)."""
+    raw_str = req.get("seed_str")
+    if raw_str is not None:
+        if not isinstance(raw_str, str):
+            raise ValueError(f"seed_str must be a decimal integer string, got {raw_str!r}")
+        s = raw_str.strip()
+        body = s[1:] if s.startswith("-") else s
+        if not body.isdigit():
+            raise ValueError(f"seed_str must be a decimal integer string, got {raw_str!r}")
+        return int(s)
+    return int(req.get("seed", 1))
+
+
 @dataclass(frozen=True)
 class LoCMCard:
     cid: int
@@ -407,6 +421,7 @@ def serve_stdio(variant: str) -> int:
     ]
     info_payload = {
         "protocol_version": "verideck.sim.v1",
+        "capabilities": ["simulate_batch"],
         "name": f"LoCM_TwoLane_{variant}",
         "build_size": 10,
         "allow_duplicates": True,
@@ -428,9 +443,25 @@ def serve_stdio(variant: str) -> int:
                     pool=pool,
                     deck_p0=[int(x) for x in req["build_p0"]],
                     deck_p1=[int(x) for x in req["build_p1"]],
-                    seed=int(req.get("seed", 1)),
+                    seed=resolve_request_seed(req),
                     record_replay=bool(req.get("record_replay", False)),
                 )
+            elif op == "simulate_batch":
+                matches = req.get("matches")
+                if not isinstance(matches, list):
+                    raise ValueError("simulate_batch requires a list 'matches'")
+                reply = {
+                    "results": [
+                        simulate_locm_match(
+                            pool=pool,
+                            deck_p0=[int(x) for x in m["build_p0"]],
+                            deck_p1=[int(x) for x in m["build_p1"]],
+                            seed=resolve_request_seed(m),
+                            record_replay=bool(m.get("record_replay", False)),
+                        )
+                        for m in matches
+                    ]
+                }
             elif op == "quit":
                 sys.stdout.write('{"ok":true}\n')
                 sys.stdout.flush()

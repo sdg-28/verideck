@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.1.0 Turnkey Python SDK for External Simulators (`verideck.sim.v1`).
+VeriDeck v6.2.0 Turnkey Python SDK for External Simulators (`verideck.sim.v1`).
 
 Zero third-party dependencies. Wrap any Python game/combat simulator in ~20 lines:
 
@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-SDK_VERSION = "6.1.0"
+SDK_VERSION = "6.2.0"
 PROTOCOL_VERSION = "verideck.sim.v1"
 
 
@@ -165,6 +165,7 @@ class VeriDeckServer(ABC):
             raise ValueError(f"build_size={self.build_size} exceeds catalog capacity {cap}")
         payload: Dict[str, Any] = {
             "protocol_version": PROTOCOL_VERSION,
+            "capabilities": ["simulate_batch"],
             "name": str(self.name),
             "build_size": int(self.build_size),
             "allow_duplicates": bool(self.allow_duplicates),

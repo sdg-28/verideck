@@ -1,4 +1,4 @@
-# VeriDeck v6.1.0 — Automated Balance Regression Testing for Competitive Games
+# VeriDeck v6.2.0 — Automated Balance Regression Testing for Competitive Games
 
 ![CI](https://github.com/sdg-28/verideck/actions/workflows/verideck-ci.yml/badge.svg?branch=main)
 ![Release](https://img.shields.io/github/v/release/sdg-28/verideck)
@@ -6,11 +6,11 @@
 
 > English entry point. For the full Chinese documentation, see [README.md](README.md).
 
-## What's new in v6.1.0
+## What's new in v6.2.0
 
-- **Open-source ready**: MIT `LICENSE`, PEP 639 package metadata (`license = "MIT"`, `license-files`), GitHub topics/releases, README badges, English README, `CONTRIBUTING.md`, `SECURITY.md` and issue templates.
-- **First-run experience**: `pip install .` (and `pip install git+https://github.com/sdg-28/verideck.git`) verified in clean virtual environments; `verideck init-adapter --lang python|node --out DIR` scaffolds a runnable `verideck.sim.v1` starter (39 checks).
-- **Technical cleanup**: C++ `verify-patch` reports now echo the same 11-field `thresholds` snapshot as Python and replay compares it field-by-field (`test_replay_bundle.py`: 108 checks; legacy binaries without the block record `thresholds_checked=False`). Optional alpha-spending was evaluated and deliberately not implemented in v6.1.0 (see [docs/alpha_spending_evaluation.md](docs/alpha_spending_evaluation.md)); default behavior is unchanged.
+- **Batch JSON-Lines RPC + capability negotiation (opt-in)**: servers may advertise `info.capabilities: ["simulate_batch"]`; the bridge splits requests into sub-batches of at most 64 matches, scales timeouts up to a 300 s cap, validates `{"results":[...]}` strictly, and keeps exact order. Adapters that do not advertise the capability automatically stay on the legacy one-`simulate`-per-match path with no changes required. C++ arena, mock, LoCM, Essence-Wars, and both SDK reference servers implement ordered batch replies; new `python/test_batch_rpc.py` has 41 checks (verify step `batch-rpc-tests`, full 47 / quick 39 / skip-Essence-Wars 36 steps).
+- **Measured payoff (clean 3-rep median, workers=4, frozen v5.2.0 baseline)**: C++ arena **2.85×** (23.64→8.29 s) and mock **3.15×** (38.37→12.20 s), with bit-identical outputs (only version-string diffs); see [benchmarks/AUTO_BALANCE_PERFORMANCE_REPORT.md](benchmarks/AUTO_BALANCE_PERFORMANCE_REPORT.md) §10 for load disclosure and boundaries.
+- **Roadmap**: [docs/ROADMAP_V7.md](docs/ROADMAP_V7.md) covers the next minor (optional formal sequential α-spending, off by default) and adoption/real-engine validation tracks. Earlier v6.1.0 notes: MIT `LICENSE` + PEP 639 metadata, `verideck init-adapter` scaffold (39 checks), C++ 11-field `thresholds` snapshot parity (replay 108 checks); optional alpha-spending remains evaluated but not implemented.
 
 ## What is VeriDeck?
 

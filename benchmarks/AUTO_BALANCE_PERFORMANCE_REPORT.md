@@ -340,3 +340,42 @@ plus thread/queue scheduling, which cannot be removed in the bridge alone.
 - **Honest status:** C++ e2e **1.54×** (target 2× not met in this scope); mock **2.15×**;
   pool construction **3.20×** on C++. No match was removed, no search budget, RNG order,
   threshold, or output field was relaxed to gain time; parity stays `pass=3 fail=0`.
+
+---
+
+## 10. v6.2.0 batch JSON-Lines RPC (target: eliminate per-match RPC round-trip)
+
+### 10.1 Final clean 3-rep run (median, workers=4, frozen HEAD v5.2.0 baseline)
+
+| Workload | Before median | After median | Speedup | Reps (before / after, s) |
+|---|---:|---:|---:|---|
+| Mock Python stdio arena | 38.37 s | 12.20 s | **3.15×** | 38.243, 38.369, 39.217 / 12.197, 10.536, 12.241 |
+| C++20 arena binary | 23.64 s | 8.29 s | **2.85×** | 23.638, 24.363, 22.697 / 8.288, 7.864, 8.434 |
+
+Micro-pool construction control (median): Mock 1.093 s → 0.333 s (**3.28×**); C++ 0.254 s →
+0.082 s (**3.11×**). This resolves the §9.4 "remaining lever": the C++ e2e target of ≥2× is
+met on this clean run (2.85×); Mock reaches 3.15×.
+
+`parity_diffs=3` on both fixtures are the version-string fields only (`version`,
+`bridge_version`, `verideck_version`: `5.2.0` vs `6.2.0`). Outcome/report/witness payloads
+are identical; `test_auto_balance_perf_parity.py` reports `[parity] pass=3 skip=0 fail=0`.
+
+Machine-load disclosure: the same host was concurrently running other applications
+(~60% CPU busy in one sample). Two earlier runs of the same 3-rep harness were:
+- clean-ish first run: C++ 27.11 s → 9.35 s (**2.90×**), Mock 35.81 s → 11.59 s (**3.09×**);
+- concurrent with reviewer tests (noisy): C++ 31.50 s → 17.72 s (**1.78×**), Mock 52.69 s →
+  17.87 s (**2.95×**).
+
+The final clean run above is the reported headline; the 1.78× noisy C++ sample is kept here
+to bound expected variance on a loaded Windows host. No workload, RNG, search budget or
+threshold was changed; only RPC framing/negotiation changed (capability opt-in,
+`BATCH_MAX_MATCHES=64`, scaled timeout capped at 300 s, strict response validation).
+
+### 10.2 Scope and compatibility
+
+- `info.capabilities:["simulate_batch"]` is opt-in; adapters not advertising it keep the
+  legacy one-`simulate`-per-match path (verified by legacy adapter/pool tests).
+- Shipped reference servers (C++ arena, mock, LoCM, Essence-Wars, Python/Node SDK) advertise
+  the capability and implement ordered `{"results":[...]}` replies.
+- Replay/seed semantics unchanged; batch outcome equality is asserted for C++ arena, mock,
+  and pool modes, and the frozen-baseline parity suite covers report/witness equality.

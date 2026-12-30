@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.1.0 Local Designer Web Workbench (Decision-First, Zero External Dependencies).
+VeriDeck v6.2.0 Local Designer Web Workbench (Decision-First, Zero External Dependencies).
 
 Pure Python stdlib (`http.server`) interactive UI for game designers:
   1. Browse any `.card` ruleset and edit card stats (cost/atk/hp) or global rules
@@ -42,7 +42,7 @@ import project_config as pcfg  # noqa: E402
 import table_patch_mapper as tpm  # noqa: E402
 import workbench_generator as wg  # noqa: E402
 
-WORKBENCH_VERSION = "6.1.0"
+WORKBENCH_VERSION = "6.2.0"
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB request cap
 
 

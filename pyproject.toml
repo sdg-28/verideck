@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "verideck"
-version = "6.1.0"
+version = "6.2.0"
 description = "VeriDeck: Automated Balance Regression Testing & Multi-Objective Auto-Balancing for Competitive Games"
 readme = "README.md"
 license = "MIT"

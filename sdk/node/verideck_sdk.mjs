@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * VeriDeck v6.1.0 Turnkey Node.js ES-Module SDK for External Simulators (`verideck.sim.v1`).
+ * VeriDeck v6.2.0 Turnkey Node.js ES-Module SDK for External Simulators (`verideck.sim.v1`).
  *
  * Zero dependencies. Wrap any JavaScript/TypeScript combat engine in ~20 lines:
  *
@@ -32,7 +32,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const SDK_VERSION = "6.1.0";
+export const SDK_VERSION = "6.2.0";
 export const PROTOCOL_VERSION = "verideck.sim.v1";
 
 function normalizeCatalog(catalog) {
@@ -133,6 +133,7 @@ export function serveVeriDeck({
 
   const infoPayload = {
     protocol_version: PROTOCOL_VERSION,
+    capabilities: ["simulate_batch"],
     name: String(name),
     build_size: buildSize,
     allow_duplicates: Boolean(allowDuplicates),

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    VeriDeck v6.1.0 one-command local release verification (thin PowerShell wrapper).
+    VeriDeck v6.2.0 one-command local release verification (thin PowerShell wrapper).
 
 .DESCRIPTION
     Legacy-compatible wrapper around the cross-platform execution graph

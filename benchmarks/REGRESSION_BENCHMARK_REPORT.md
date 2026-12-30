@@ -1,20 +1,20 @@
 # VeriDeck v3.4.0 Planted-Bug Balance Regression Benchmark Report
 
 - **Protocol**: End-to-end `--verify-patch` CI Regression Gate with Red-Team PSRO & Reproducible Witness Replay (`games=40`, `iterations=25`, `threads=4`, `seed=31001`)
-- **Summary Metrics**: Bug Detection Recall = **`5/5` (100.0%)** | False Positive Rate = **`0/3` (0.0%)** | Mean Gate Latency = **`8.70s`**
+- **Summary Metrics**: Bug Detection Recall = **`5/5` (100.0%)** | False Positive Rate = **`0/3` (0.0%)** | Mean Gate Latency = **`6.53s`**
 
 ## 1. Scenario-by-Scenario Regression Gate Results
 
 | Case ID | Category | Expected | Actual | Match | Loss Δ | P0 WR | Empirical Exploit | Max |Card ΔWR| | Loops | Witness | Time |
 | :--- | :--- | :---: | :---: | :---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: |
-| `01_clean_noop` | Negative Control | PASS | **PASS** | PASS | +0.0000 | 45.0% | 0.0% | 34.4% | 0 | `16329668893983629928` (95ev) | 15.87s |
-| `02_safe_minor_buff` | Negative Control | PASS | **PASS** | PASS | +0.2202 | 57.5% | 14.6% | 43.8% | 0 | `16061950096520220737` (56ev) | 7.57s |
-| `03_overstatted_card` | Planted Bug (Single Card) | FAIL | **FAIL** | PASS | -0.0700 | 52.5% | 6.2% | 31.2% | 0 | `3347759925744552483` (81ev) | 6.11s |
-| `04_fast_otk_aggro` | Planted Bug (Fast OTK) | FAIL | **FAIL** | PASS | +0.2922 | 57.5% | 2.1% | 37.5% | 0 | `16061950096520220737` (41ev) | 5.40s |
-| `05_first_player_skew` | Planted Bug (Seat Skew) | FAIL | **FAIL** | PASS | +0.0985 | 75.0% | 6.2% | 18.8% | 0 | `16061950096520220737` (32ev) | 4.14s |
-| `06_infinite_loop` | Planted Bug (Trigger Loop) | FAIL | **FAIL** | PASS | +0.3676 | 82.5% | 0.0% | 50.0% | 33 | `16061950096520220737` (67ev) | 8.34s |
-| `07_hidden_combo_exploit` | Planted Bug (Red-Team Combo) | FAIL | **FAIL** | PASS | +0.3278 | 57.5% | 4.2% | 25.0% | 0 | `16061950096520220737` (35ev) | 9.01s |
-| `08_cross_ruleset_cache_guard` | Cache Isolation Control | PASS | **PASS** | PASS | +0.0000 | 52.5% | 14.6% | 31.2% | 0 | `16061950096520220737` (72ev) | 13.17s |
+| `01_clean_noop` | Negative Control | PASS | **PASS** | PASS | +0.0000 | 45.0% | 0.0% | 34.4% | 0 | `16329668893983629928` (95ev) | 11.91s |
+| `02_safe_minor_buff` | Negative Control | PASS | **PASS** | PASS | +0.2202 | 57.5% | 14.6% | 43.8% | 0 | `16061950096520220737` (56ev) | 5.77s |
+| `03_overstatted_card` | Planted Bug (Single Card) | FAIL | **FAIL** | PASS | -0.0700 | 52.5% | 6.2% | 31.2% | 0 | `3347759925744552483` (81ev) | 4.61s |
+| `04_fast_otk_aggro` | Planted Bug (Fast OTK) | FAIL | **FAIL** | PASS | +0.2922 | 57.5% | 2.1% | 37.5% | 0 | `16061950096520220737` (41ev) | 4.11s |
+| `05_first_player_skew` | Planted Bug (Seat Skew) | FAIL | **FAIL** | PASS | +0.0985 | 75.0% | 6.2% | 18.8% | 0 | `16061950096520220737` (32ev) | 3.17s |
+| `06_infinite_loop` | Planted Bug (Trigger Loop) | FAIL | **FAIL** | PASS | +0.3676 | 82.5% | 0.0% | 50.0% | 33 | `16061950096520220737` (67ev) | 6.23s |
+| `07_hidden_combo_exploit` | Planted Bug (Red-Team Combo) | FAIL | **FAIL** | PASS | +0.3278 | 57.5% | 4.2% | 25.0% | 0 | `16061950096520220737` (35ev) | 6.71s |
+| `08_cross_ruleset_cache_guard` | Cache Isolation Control | PASS | **PASS** | PASS | +0.0000 | 52.5% | 14.6% | 31.2% | 0 | `16061950096520220737` (72ev) | 9.77s |
 
 ## 2. Triggered Violation Reasons (Bug Scenarios)
 
@@ -38,16 +38,16 @@
 \toprule
 Scenario & Category & Expected / Actual & $\Delta L(\theta)$ & Latency (s) \\
 \midrule
-\texttt{01\_clean\_noop} & Negative Control & PASS / PASS & +0.0000 & 15.87 \\
-\texttt{02\_safe\_minor\_buff} & Negative Control & PASS / PASS & +0.2202 & 7.57 \\
-\texttt{03\_overstatted\_card} & Planted Bug (Single Card) & FAIL / FAIL & -0.0700 & 6.11 \\
-\texttt{04\_fast\_otk\_aggro} & Planted Bug (Fast OTK) & FAIL / FAIL & +0.2922 & 5.40 \\
-\texttt{05\_first\_player\_skew} & Planted Bug (Seat Skew) & FAIL / FAIL & +0.0985 & 4.14 \\
-\texttt{06\_infinite\_loop} & Planted Bug (Trigger Loop) & FAIL / FAIL & +0.3676 & 8.34 \\
-\texttt{07\_hidden\_combo\_exploit} & Planted Bug (Red-Team Combo) & FAIL / FAIL & +0.3278 & 9.01 \\
-\texttt{08\_cross\_ruleset\_cache\_guard} & Cache Isolation Control & PASS / PASS & +0.0000 & 13.17 \\
+\texttt{01\_clean\_noop} & Negative Control & PASS / PASS & +0.0000 & 11.91 \\
+\texttt{02\_safe\_minor\_buff} & Negative Control & PASS / PASS & +0.2202 & 5.77 \\
+\texttt{03\_overstatted\_card} & Planted Bug (Single Card) & FAIL / FAIL & -0.0700 & 4.61 \\
+\texttt{04\_fast\_otk\_aggro} & Planted Bug (Fast OTK) & FAIL / FAIL & +0.2922 & 4.11 \\
+\texttt{05\_first\_player\_skew} & Planted Bug (Seat Skew) & FAIL / FAIL & +0.0985 & 3.17 \\
+\texttt{06\_infinite\_loop} & Planted Bug (Trigger Loop) & FAIL / FAIL & +0.3676 & 6.23 \\
+\texttt{07\_hidden\_combo\_exploit} & Planted Bug (Red-Team Combo) & FAIL / FAIL & +0.3278 & 6.71 \\
+\texttt{08\_cross\_ruleset\_cache\_guard} & Cache Isolation Control & PASS / PASS & +0.0000 & 9.77 \\
 \midrule
-\multicolumn{5}{l}{Bug Detection Recall: 5/5 (100.0\%) \quad | \quad False Positive Rate: 0/3 (0.0\%) \quad | \quad Mean Latency: 8.70s} \\
+\multicolumn{5}{l}{Bug Detection Recall: 5/5 (100.0\%) \quad | \quad False Positive Rate: 0/3 (0.0\%) \quad | \quad Mean Latency: 6.53s} \\
 \bottomrule
 \end{tabular}
 \end{table}

@@ -495,6 +495,8 @@ def register_steps(r: Runner) -> None:
     r.step("autobalance-selftest", cmds=[[py, "python/external_auto_balance.py", "--self-test", "--workers", "2"]])
     r.step("autobalance-perf-parity", cmds=[[py, "python/test_auto_balance_perf_parity.py"]],
            validate=_val_contains("fail=0"))
+    r.step("batch-rpc-tests", cmds=[[py, "python/test_batch_rpc.py"]],
+           validate=_val_contains("checks passed"))
     r.step("table-patch-mapper-selftest", cmds=[[py, "python/table_patch_mapper.py", "--self-test"]])
     r.step("pr-comment-selftest", cmds=[[py, "python/pr_comment.py", "--self-test"]])
     r.step("workbench-generator-selftest",
@@ -617,7 +619,7 @@ def plan_step_names(args: argparse.Namespace) -> List[str]:
              "sdk-certification", "node-template-certification", "verideck-cli-version",
              "verideck-cli-scaffold-tests",
              "verideck-py-capi-selftest", "project-config-selftest", "autobalance-selftest",
-             "autobalance-perf-parity",
+             "autobalance-perf-parity", "batch-rpc-tests",
              "table-patch-mapper-selftest", "pr-comment-selftest", "workbench-generator-selftest",
              "python-sdk-doctor-demo", "node-sdk-doctor-demo", "replay-bundle-selftest", "python-replay-bundle-tests",
              "power-calibration-selftest", "mock-stdio-selftest", "locm-stdio-selftest", "custom-autobattler-adapter",

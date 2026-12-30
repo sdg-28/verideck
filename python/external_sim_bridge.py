@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.1.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
+VeriDeck v6.2.0 External Battle Simulator Bridge (Python Custom Game Adapter, JSON-Stdio Subprocess Protocol `verideck.sim.v1`, 5-Tier Adaptive Escalation & Multi-Process Pool).
 
 Enables any competitive game team (Unity, Unreal, Python, Rust, Excel-driven
 combat sims, auto-battlers, MOBAs, fighting games, or custom TCGs) to plug
@@ -36,7 +36,7 @@ from typing import Any, Deque, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-BRIDGE_VERSION = "6.1.0"
+BRIDGE_VERSION = "6.2.0"
 SIM_PROTOCOL_VERSION = "verideck.sim.v1"
 REPLAY_BUNDLE_SCHEMA = "verideck.replay.v1"
 
@@ -1622,7 +1622,15 @@ class SubprocessSimAdapter(ExternalGameAdapter):
       <- {"winner": 0, "turns": 5, "fast_otk": false, "infinite_loop": false, "replay_log": []}
 
       -> {"op": "quit"}
+
+    Optional batch RPC (v6.2.0): an adapter that advertises
+    ``"capabilities": ["simulate_batch"]`` in its ``info`` reply accepts
+    ``{"op":"simulate_batch","matches":[...]}`` and returns ``{"results":[...]}``.
+    Adapters without the capability keep using one ``simulate`` RPC per match.
     """
+
+    BATCH_MAX_MATCHES = 64
+    MAX_BATCH_RPC_TIMEOUT_SEC = 300.0
 
     def __init__(
         self,
@@ -1651,6 +1659,13 @@ class SubprocessSimAdapter(ExternalGameAdapter):
                     f"Incompatible simulator protocol_version {proto!r}; expected {SIM_PROTOCOL_VERSION!r}"
                 )
             self.protocol_version = str(proto or SIM_PROTOCOL_VERSION)
+            raw_caps = info.get("capabilities", [])
+            if raw_caps is None:
+                raw_caps = []
+            if not isinstance(raw_caps, list) or any(not isinstance(c, str) for c in raw_caps):
+                raise RuntimeError(f"info.capabilities must be a list of strings, got {raw_caps!r}")
+            self.capabilities: List[str] = list(dict.fromkeys(raw_caps))
+            self.supports_simulate_batch = "simulate_batch" in self.capabilities
             self._name = label_override or str(info.get("name", "SubprocessSim"))
             raw_bs = info.get("build_size", 4)
             if isinstance(raw_bs, bool) or not isinstance(raw_bs, int):
@@ -1751,9 +1766,10 @@ class SubprocessSimAdapter(ExternalGameAdapter):
         self._stdout_thread.start()
         self._stderr_thread.start()
 
-    def _rpc(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def _rpc(self, payload: Dict[str, Any], timeout_sec: Optional[float] = None) -> Dict[str, Any]:
         if self._proc is None or self._proc.stdin is None or self._proc.stdout is None:
             raise RuntimeError("SubprocessSimAdapter process is not running")
+        timeout = self._rpc_timeout_sec if timeout_sec is None else max(0.5, float(timeout_sec))
         try:
             self._proc.stdin.write(json.dumps(payload, separators=(",", ":")) + "\n")
             self._proc.stdin.flush()
@@ -1761,12 +1777,12 @@ class SubprocessSimAdapter(ExternalGameAdapter):
             err_tail = self._read_stderr_tail()
             raise RuntimeError(f"SubprocessSimAdapter I/O error ({exc}); stderr: {err_tail}") from exc
         try:
-            line = self._stdout_queue.get(timeout=self._rpc_timeout_sec)
+            line = self._stdout_queue.get(timeout=timeout)
         except queue.Empty as exc:
             err_tail = self._read_stderr_tail()
             self.close()
             raise TimeoutError(
-                f"SubprocessSimAdapter RPC timed out after {self._rpc_timeout_sec:.1f}s "
+                f"SubprocessSimAdapter RPC timed out after {timeout:.1f}s "
                 f"on op={payload.get('op')!r}; stderr: {err_tail}"
             ) from exc
         if not line:
@@ -1901,6 +1917,33 @@ class SubprocessSimAdapter(ExternalGameAdapter):
         ax1 = sum(self._id_to_item[cid]["ax1"] for cid in build) / n
         return (ax0, ax1)
 
+    @staticmethod
+    def _parse_simulate_response(resp: Dict[str, Any], context: str = "simulate") -> SimOutcome:
+        if not isinstance(resp, dict):
+            raise RuntimeError(f"Invalid {context} result: expected JSON object, got {type(resp).__name__}")
+        if "error" in resp and resp["error"]:
+            raise RuntimeError(f"SubprocessSimAdapter remote error ({context}): {resp['error']}")
+        raw_w = resp.get("winner", -1)
+        raw_t = resp.get("turns", 1)
+        if isinstance(raw_w, bool) or not isinstance(raw_w, int) or raw_w not in (-1, 0, 1):
+            raise RuntimeError(f"Invalid {context} winner {raw_w!r} (expected -1, 0, or 1)")
+        if isinstance(raw_t, bool) or not isinstance(raw_t, int) or raw_t < 1:
+            raise RuntimeError(f"Invalid {context} turns {raw_t!r} (expected int >= 1)")
+        raw_log = resp.get("replay_log")
+        if raw_log is None:
+            log_list: List[str] = []
+        elif isinstance(raw_log, list):
+            log_list = [str(x) for x in raw_log]
+        else:
+            raise RuntimeError(f"Invalid {context} replay_log type {type(raw_log).__name__} (expected list)")
+        return SimOutcome(
+            winner=int(raw_w),
+            turns=int(raw_t),
+            fast_otk=bool(resp.get("fast_otk", False)),
+            infinite_loop=bool(resp.get("infinite_loop", False)),
+            replay_log=log_list,
+        )
+
     def simulate_match(
         self,
         build_p0: Tuple[int, ...],
@@ -1916,26 +1959,58 @@ class SubprocessSimAdapter(ExternalGameAdapter):
             "seed_str": str(int(seed)),
             "record_replay": bool(record_replay),
         })
-        raw_w = resp.get("winner", -1)
-        raw_t = resp.get("turns", 1)
-        if isinstance(raw_w, bool) or not isinstance(raw_w, int) or raw_w not in (-1, 0, 1):
-            raise RuntimeError(f"Invalid simulate winner {raw_w!r} (expected -1, 0, or 1)")
-        if isinstance(raw_t, bool) or not isinstance(raw_t, int) or raw_t < 1:
-            raise RuntimeError(f"Invalid simulate turns {raw_t!r} (expected int >= 1)")
-        raw_log = resp.get("replay_log")
-        if raw_log is None:
-            log_list: List[str] = []
-        elif isinstance(raw_log, list):
-            log_list = [str(x) for x in raw_log]
-        else:
-            raise RuntimeError(f"Invalid simulate replay_log type {type(raw_log).__name__} (expected list)")
-        return SimOutcome(
-            winner=int(raw_w),
-            turns=int(raw_t),
-            fast_otk=bool(resp.get("fast_otk", False)),
-            infinite_loop=bool(resp.get("infinite_loop", False)),
-            replay_log=log_list,
-        )
+        return self._parse_simulate_response(resp, "simulate")
+
+    def _batch_rpc_timeout(self, n_matches: int) -> float:
+        scaled = self._rpc_timeout_sec * max(1, n_matches)
+        return max(self._rpc_timeout_sec, min(scaled, self.MAX_BATCH_RPC_TIMEOUT_SEC))
+
+    def simulate_batch(
+        self,
+        requests: Sequence[Tuple[Any, Any, int, bool]],
+    ) -> List[SimOutcome]:
+        """Run matches in order; use batched JSON-Lines RPC only when advertised.
+
+        Capability `simulate_batch` is opt-in via the `info` reply. Requests are
+        split into sub-batches of at most BATCH_MAX_MATCHES to bound single-RPC
+        latency and timeout; each sub-batch timeout scales with its match count
+        up to MAX_BATCH_RPC_TIMEOUT_SEC. Legacy adapters fall back to one
+        `simulate` RPC per match with identical semantics/order.
+        """
+        if not requests:
+            return []
+        if not self.supports_simulate_batch:
+            return super().simulate_batch(requests)
+        outcomes: List[SimOutcome] = []
+        reqs = list(requests)
+        for start in range(0, len(reqs), self.BATCH_MAX_MATCHES):
+            chunk = reqs[start:start + self.BATCH_MAX_MATCHES]
+            matches = []
+            for (b0, b1, seed, rec) in chunk:
+                seed_int = int(seed)
+                matches.append({
+                    "build_p0": list(b0),
+                    "build_p1": list(b1),
+                    "seed": seed_int,
+                    "seed_str": str(seed_int),
+                    "record_replay": bool(rec),
+                })
+            resp = self._rpc(
+                {"op": "simulate_batch", "matches": matches},
+                timeout_sec=self._batch_rpc_timeout(len(chunk)),
+            )
+            raw_results = resp.get("results")
+            if not isinstance(raw_results, list):
+                raise RuntimeError(
+                    f"Invalid simulate_batch response: results must be a list, got {type(raw_results).__name__}"
+                )
+            if len(raw_results) != len(chunk):
+                raise RuntimeError(
+                    f"Invalid simulate_batch response length {len(raw_results)} != requested {len(chunk)}"
+                )
+            for idx, item in enumerate(raw_results):
+                outcomes.append(self._parse_simulate_response(item, f"simulate_batch[{start + idx}]"))
+        return outcomes
 
 
 class SubprocessSimPool(ExternalGameAdapter):
@@ -1969,7 +2044,8 @@ class SubprocessSimPool(ExternalGameAdapter):
 
         ref = self._workers[0]
         for idx, w in enumerate(self._workers[1:], start=1):
-            if (w.name != ref.name or w.build_size != ref.build_size or w._all_ids != ref._all_ids):
+            if (w.name != ref.name or w.build_size != ref.build_size or w._all_ids != ref._all_ids
+                    or w.capabilities != ref.capabilities):
                 self.close()
                 raise RuntimeError(
                     f"SubprocessSimPool worker {idx} catalog mismatch vs worker 0 ({w.name} != {ref.name})"
@@ -1982,6 +2058,8 @@ class SubprocessSimPool(ExternalGameAdapter):
         self.catalog = ref.catalog
         self._all_ids = ref._all_ids
         self._id_to_item = ref._id_to_item
+        self.capabilities: List[str] = ref.capabilities
+        self.supports_simulate_batch = ref.supports_simulate_batch
         if self.num_workers > 1:
             self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=self.num_workers)
 
@@ -2095,9 +2173,16 @@ class SubprocessSimPool(ExternalGameAdapter):
         request order is restored by index backfill, so batch output order is
         identical to sequential dispatch.
         """
-        for gi, req in indexed:
-            b0, b1, seed, rec = req
-            out[gi] = worker.simulate_match(b0, b1, seed, record_replay=rec)
+        if worker.supports_simulate_batch:
+            results = worker.simulate_batch([
+                (b0, b1, seed, rec) for _gi, (b0, b1, seed, rec) in indexed
+            ])
+            for (gi, _req), outcome in zip(indexed, results):
+                out[gi] = outcome
+        else:
+            for gi, req in indexed:
+                b0, b1, seed, rec = req
+                out[gi] = worker.simulate_match(b0, b1, seed, record_replay=rec)
 
     def simulate_match(
         self,
@@ -2115,6 +2200,8 @@ class SubprocessSimPool(ExternalGameAdapter):
         if not requests:
             return []
         if self._executor is None or len(requests) <= 1:
+            if self.supports_simulate_batch and len(requests) > 1:
+                return self._workers[0].simulate_batch(requests)
             return [self._run_one(req) for req in requests]
 
         n = len(requests)

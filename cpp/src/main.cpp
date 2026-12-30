@@ -151,7 +151,7 @@ void write_patch_verify_json(const std::string& path,
     };
     ofs << "{\n";
     ofs << "  \"mode\": \"patch_verify\",\n";
-    ofs << "  \"verideck_version\": \"6.1.0\",\n";
+    ofs << "  \"verideck_version\": \"6.2.0\",\n";
     ofs << "  \"ruleset_fp\": \"" << json_escape(database_fingerprint(db)) << "\",\n";
     ofs << "  \"rules_file\": \"" << json_escape(rules_path) << "\",\n";
     ofs << "  \"patch_file\": \"" << json_escape(patch_path) << "\",\n";
@@ -168,7 +168,7 @@ void write_patch_verify_json(const std::string& path,
         << ", \"cross_version_games\": " << pv.cross_version_games
         << ", \"exploitability_semantics\": \"empirical_finite_budget_br_lower_bound\""
         << ", \"note\": \"Empirical exploitability is a lower bound under finite search/MCTS budget; 0% does not prove zero theoretical exploitability.\"},\n";
-    // v6.1.0: full 11-field threshold snapshot, mirroring the Python bridge
+    // v6.2.0: full 11-field threshold snapshot, mirroring the Python bridge
     // `thresholds_to_dict` (the two C++-extras keys min_skill_wr / max_card_abs_delta
     // are intentionally not emitted here).
     ofs << "  \"thresholds\": {"

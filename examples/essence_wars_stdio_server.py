@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.1.0 Real Open-Source Engine Integration: Essence-Wars JSON-Stdio Adapter (`verideck.sim.v1`).
+VeriDeck v6.2.0 Real Open-Source Engine Integration: Essence-Wars JSON-Stdio Adapter (`verideck.sim.v1`).
 
 This adapter plugs a **third-party, non-self-built** open-source card-battle engine — Essence-Wars
 (PyPI `essence-wars`, MIT, Rust core with PyO3 Python bindings) — into VeriDeck's
@@ -254,6 +254,7 @@ def build_info_payload(engine_version: str, game_mode: str, policy: str) -> Dict
         })
     return {
         "protocol_version": SIM_PROTOCOL_VERSION,
+        "capabilities": ["simulate_batch"],
         "name": f"EssenceWars_{engine_version}_{game_mode}_{policy}",
         "build_size": 1,
         "allow_duplicates": False,
@@ -319,6 +320,28 @@ def serve_stdio(game_mode: str, policy: str, max_steps: int, allow_other_version
                     record_replay=bool(req.get("record_replay", False)),
                     max_steps=max_steps,
                 )
+            elif op == "simulate_batch":
+                matches = req.get("matches")
+                if not isinstance(matches, list):
+                    raise ValueError("simulate_batch requires a list 'matches'")
+                results = []
+                for m in matches:
+                    if not isinstance(m, dict):
+                        raise ValueError("simulate_batch matches entries must be JSON objects")
+                    deck_p0 = _resolve_build(m.get("build_p0"), "build_p0")
+                    deck_p1 = _resolve_build(m.get("build_p1"), "build_p1")
+                    raw_seed = resolve_request_seed(m)
+                    results.append(play_match(
+                        ew,
+                        deck_p0,
+                        deck_p1,
+                        raw_seed,
+                        game_mode=game_mode,
+                        policy=policy,
+                        record_replay=bool(m.get("record_replay", False)),
+                        max_steps=max_steps,
+                    ))
+                reply = {"results": results}
             elif op == "quit":
                 sys.stdout.write('{"ok":true}\n')
                 sys.stdout.flush()
@@ -430,7 +453,7 @@ def run_self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="VeriDeck v6.1.0 Essence-Wars (third-party real engine) JSON-Stdio Adapter for verideck.sim.v1"
+        description="VeriDeck v6.2.0 Essence-Wars (third-party real engine) JSON-Stdio Adapter for verideck.sim.v1"
     )
     ap.add_argument("--serve", action="store_true", help="Run as persistent JSON-Lines stdin/stdout server")
     ap.add_argument(

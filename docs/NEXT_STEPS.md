@@ -1,6 +1,44 @@
-# VeriDeck v6.0.0 — NEXT_STEPS / 收尾与交付记录
+# VeriDeck v6.2.0 — NEXT_STEPS / 收尾与交付记录
 
-> 本文件当前版本为 **v6.1.0** 的单页事实底账（见下方「v6.1.0」节）；其后 §0–§8 为 **v6.0.0 历史存档**（其中步骤数 45/37/34、96 checks 等为当时口径，v6.1 现行为 46/38/35、108 checks 并新增 `verideck-cli-scaffold-tests` 步）。所有数字来自本机/CI 真实执行；未执行或无法验证的项目均明确标注。
+> 本文件当前版本为 **v6.2.0** 的单页事实底账（见下方「v6.2.0」节）；其后 v6.1.0 与 §0–§8 为历史存档（其中步骤数 46/38/35、108 checks 等为当时口径，v6.2 现行为 47/39/36、新增 `batch-rpc-tests` / `test_batch_rpc.py` 41 checks）。所有数字来自本机/CI 真实执行；未执行或无法验证的项目均明确标注。
+
+## v6.2.0（2026-12-30，SemVer MINOR：批量 JSON-Lines RPC + 能力协商 + 路线图）
+
+- **发布版本**：`v6.2.0`（SemVer 2.0.0 §7 MINOR：线协议能力标签与批量 op 为后向兼容新增，未声明能力的适配器行为不变；默认阈值/`gate_passed` 语义/`cache_format_version=4.1.0` 不变）
+- **基线**：v6.1.0（HEAD `c746aa9`，tag `v6.1.0`）
+- **仓库 / 分支**：`https://github.com/sdg-28/verideck` `main`
+- **验证入口**：`python scripts/verify_release.py`（全量 **47** 步；`--quick` **39** 步；`--skip-essence-wars` **36** 步；新增 `batch-rpc-tests`）
+- **规划文档**：`docs/ROADMAP_V7.md`（两阶段路线图 + 独立对抗审查 Round 1 FAIL→修订→Round 2 PASS 记录）
+
+### 1. 路线图摘要（docs/ROADMAP_V7.md）
+
+- **Phase 1 / v6.2.0（本轮已交付）**：批量 JSON-Lines RPC + 能力协商，消除 v6.1 profile 的同步逐场 RPC 往返瓶颈（C++ 目标 ≥2× 定为 stretch，实测 2.85×）。
+- **Phase 2 / 下一大方向（v6.3.0 候选，SemVer 待 design freeze 判定）**：可选正式序贯检验 α-spending（OBF/Lan-DeMets/Pocock，默认 off，opt-in，双端同步 + 校准复核）；采用/真实引擎验证轨（PyPI 需凭据、文档站/在线 demo、第二真实引擎时间盒、holdout 24 vs 32 统一均为条件项）。
+- **不做清单**：不放松统计阈值/工作量/RNG、不改 default 门禁语义、不做无凭据 PyPI 发布、不引入未核实引擎、不重写历史基线；规划与实现均不得自审。
+- 独立对抗审查：Roadmap Round 1 **FAIL**（0 BLOCKER / 1 MAJOR：§0 与未提交工作树漂移 / 7 MINOR / 4 NIT）→ 修订后 Round 2 **PASS**（0 BLOCKER / 0 MAJOR；r2-1 计数 32→38 已修，r2-2 adapter checklist 已补）。
+
+### 2. 实现摘要（批量 RPC + 能力协商）
+
+- **协议**：`info.capabilities` 可选 string 数组；`"simulate_batch"` 能力为 opt-in，未声明则保持逐场 `simulate`；未知能力标签忽略、畸形 capabilities 报错（不额外探测）。
+- **请求/响应**：`{"op":"simulate_batch","matches":[...]}`，bridge 按 `BATCH_MAX_MATCHES=64` 切子批，超时 `max(rpc_timeout, min(rpc_timeout*n, 300s))`；响应 `{"results":[...]}` 严格校验 list/等长/每项 winner/turns/error/replay_log，按下标保序、含 `seed_str`/`record_replay`；schema 新增 `InfoResponse.capabilities` 与 `SimulateBatchResponse`。
+- **适配器**：C++ arena（嵌套对象/转义解析加固、锚定 bool 解析、`>2^53` seed 整数 token、声明能力）、mock、LoCM、Essence-Wars、Python/Node SDK 参考服务端均声明并实现批量；`docs/EXTERNAL_PROTOCOL.md` 更新规则并新增 copy-paste 适配器接入清单与 `seed_str` 精度边界。
+- **测试**：新增 `python/test_batch_rpc.py` **41 checks**（能力协商/legacy 回退/计数、保序/replay/seed_str、130 局 64/64/2 子批、畸形响应拒绝、pool legacy/1w/2w、20 次重复压力、schema 静态断言、C++ batch==single/4w==1w/原始解析边界、mock batch==single/畸形请求 error frame 不崩/seed_str 大数优先级），注册 verify 步 `batch-rpc-tests`。
+- **Wave 1 独立对抗审查**：**PASS**（0 BLOCKER / 0 MAJOR / 6 MINOR / 4 NIT）。已闭环：w1-1 mock/LoCM 批量 `seed_str` 优先、w1-3 mock 批量畸形条目 error 帧不崩、w1-4 C++ 注释注明 `seed_str` 忽略与 int 范围假设、w1-6 请求侧畸形/survival 断言；w1-5 replay/报告对等由冻结基线 parity（pass=3 fail=0，diff 仅版本串）与 batch==single 覆盖；w1-2 LoCM/Essence 批量对等自动化留作后续（二者共用已测单局路径，Essence 自测与 full case study PASS）。
+- **性能（benchmarks/AUTO_BALANCE_PERFORMANCE_REPORT.md §10）**：最终清洁 3-rep（median，workers=4，冻结 v5.2.0 基线）C++ 23.64→8.29s **2.85×**（reps before 23.638/24.363/22.697，after 8.288/7.864/8.434）；Mock 38.37→12.20s **3.15×**；micro 构造 C++ 3.11× / Mock 3.28×；parity 仅 3 个版本串差异。诚实披露：另一清洁首跑 C++ 2.90×/Mock 3.09×；与审查测试并发时 C++ 仅 1.78×/Mock 2.95×（宿主负载约 60%），均写入 §10。
+
+### 3. 本地验证（实测回填）
+
+- **全量**：`python scripts/verify_release.py --log-dir build/release_verify_v62_final` → **`RESULT: PASS (47/47 steps green, 0 skipped, 0 warned)`**（log `build/v62_full_verify.log`，summary `build/release_verify_v62_final/summary.json` generated_at `2026-12-30T13:01:49Z`；含 C++ build/CTest 7 套件/54 单测、`autobalance-perf-parity` PASS、`batch-rpc-tests` 41 checks、replay 108、scaffold 39、SDK 认证、Essence-Wars 全套、历史回放、power calibration；canonical 报告中 Essence-Wars / historical-replay / live-combat-drill 三份已按 v6.2.0 重生成，LoCM/REGRESSION 等历史套件报告保留其基准标题版本）。注：`--list` 三档 47/39/36 不含全新 build 触发的条件步 `cmake-configure`，本次 summary 实际执行并包含该步（47/47）。性能倍数按一位小数四舍五入展示，原始值见 `speedup_summary.json`（2.852× / 3.146×）。
+- **只读核实 Round 2**：独立复核 **PASS**（报告 `verification_v7_round2.md`）：三档计数、summary 47/47、性能数字与 §10 一致、bridge/适配器/schema/版本常量与 Wave1 修复均核实；观察项（C++ 批量单帧异常边界、历史报告标题、四舍五入口径）已在本节与 ROADMAP 注明。外部文献补充 RFC 9113 HTTP/2 多路复用（A 级，rfc-editor.org）佐证通道复用摊薄往返机理。
+- **独立对抗审查 Wave 2**（`adversarial_review_v62_wave2.md`）：结论 **PASS**（0 BLOCKER / 0 MAJOR / 2 MINOR / 6 NIT）。已闭环 w1-3/4/6/7/8/9/10；部分闭环 w1-1（mock 全路径、LoCM 单局路径本轮补 `resolve_request_seed`）、w1-5（由 parity 套件覆盖）；w1-2（LoCM/Essence 批量对等自动化）仍记录为后续项。w2-1 LoCM 单局 seed_str 已修；w2-4/w2-5/w2-6 文档 NIT 已同步。
+- **外部核实**：见 §5（Round 1 已完成；Round 2 见下）。
+- **GitHub Actions / Release / 推送后复测**：待 push 后回填。
+
+### 4. 诚实边界与遗留
+
+- C++ 性能在并发负载下可降至 1.78×，清洁 3-rep 为 2.85×；报告同时保留三组数字与测量条件，不择优宣称。
+- C++ arena 示例不读取 `seed_str`（以整数 `seed` token 为准，>2^53 整数精确），已在代码注释与 EXTERNAL_PROTOCOL 清单写明；LoCM/Essence 批量对等未单独加入 batch 套件（由 self-test/case study 覆盖单局路径）。
+- 下一阶段 α-spending、PyPI、文档站/在线 demo、第二真实引擎、holdout 24/32 统一均未在本轮实施，列为路线图条件项。
 
 ## v6.1.0（2026-12-29，SemVer MINOR：开源采用层 + 首用体验 + 技术遗留收口）
 

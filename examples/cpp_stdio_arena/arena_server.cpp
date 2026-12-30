@@ -134,6 +134,10 @@ std::string extract_string_field(const std::string& line, const std::string& key
     return "";
 }
 
+// Minimal flat-JSON scan for an unsigned decimal `key`: value is read as raw
+// decimal digits (so >2^53 seeds are exact), stops at the first non-digit, and
+// assumes the value fits uint64_t. `seed_str` is intentionally ignored by this
+// C++ example (integer `seed` token is authoritative here; see EXTERNAL_PROTOCOL.md).
 uint64_t extract_u64_field(const std::string& line, const std::string& key) {
     std::string pat = "\"" + key + "\"";
     std::size_t pos = line.find(pat);
@@ -156,12 +160,14 @@ bool extract_bool_field(const std::string& line, const std::string& key) {
     if (pos == std::string::npos) return false;
     pos = line.find(':', pos + pat.size());
     if (pos == std::string::npos) return false;
-    std::size_t tpos = line.find("true", pos + 1);
-    std::size_t fpos = line.find("false", pos + 1);
-    if (tpos == std::string::npos) return false;
-    return (fpos == std::string::npos || tpos < fpos) && (tpos - pos < 12);
+    ++pos;
+    while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
+    if (line.compare(pos, 4, "true") == 0) return true;
+    return false;
 }
 
+// Minimal integer-array scan for card id arrays; values are assumed to fit int
+// (card catalog ids are small non-negative ints in this example). Not a generic JSON parser.
 std::vector<int> extract_int_array(const std::string& line, const std::string& key) {
     std::vector<int> out;
     std::string pat = "\"" + key + "\"";
@@ -191,9 +197,56 @@ std::vector<int> extract_int_array(const std::string& line, const std::string& k
     return out;
 }
 
+// Extract top-level JSON objects from an array field (e.g. "matches":[{...},{...}]).
+// Handles nested braces and quoted strings/escapes so each match object can be
+// parsed by the flat extractors above. Dependency-free by design.
+std::vector<std::string> extract_object_array(const std::string& line, const std::string& key) {
+    std::vector<std::string> out;
+    std::string pat = "\"" + key + "\"";
+    std::size_t pos = line.find(pat);
+    if (pos == std::string::npos) return out;
+    pos = line.find('[', pos + pat.size());
+    if (pos == std::string::npos) return out;
+
+    bool in_string = false;
+    bool escaped = false;
+    int depth = 0;
+    std::size_t start = std::string::npos;
+    for (std::size_t i = pos + 1; i < line.size(); ++i) {
+        const char c = line[i];
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            in_string = true;
+        } else if (c == '{') {
+            if (depth == 0) start = i;
+            ++depth;
+        } else if (c == '}') {
+            if (depth > 0) {
+                --depth;
+                if (depth == 0 && start != std::string::npos) {
+                    out.push_back(line.substr(start, i - start + 1));
+                    start = std::string::npos;
+                }
+            }
+        } else if (c == ']' && depth == 0) {
+            break;
+        }
+    }
+    return out;
+}
+
 std::string handle_info(const PatchKnobs& knobs) {
     std::ostringstream oss;
-    oss << "{\"protocol_version\":\"verideck.sim.v1\",\"name\":\"" << json_escape(knobs.label)
+    oss << "{\"protocol_version\":\"verideck.sim.v1\",\"capabilities\":[\"simulate_batch\"],\"name\":\"" << json_escape(knobs.label)
         << "\",\"build_size\":4,\"allow_duplicates\":false,\"max_copies\":1,\"catalog\":[";
     for (std::size_t i = 0; i < kRoster.size(); ++i) {
         const auto& h = kRoster[i];
@@ -483,6 +536,21 @@ int main(int argc, char** argv) {
             uint64_t seed = extract_u64_field(line, "seed");
             bool rec = extract_bool_field(line, "record_replay");
             std::cout << handle_simulate(b0, b1, seed, rec, knobs) << "\n" << std::flush;
+        } else if (op == "simulate_batch") {
+            auto objects = extract_object_array(line, "matches");
+            std::ostringstream oss;
+            oss << "{\"results\":[";
+            for (std::size_t i = 0; i < objects.size(); ++i) {
+                const std::string& obj = objects[i];
+                auto b0 = extract_int_array(obj, "build_p0");
+                auto b1 = extract_int_array(obj, "build_p1");
+                uint64_t seed = extract_u64_field(obj, "seed");
+                bool rec = extract_bool_field(obj, "record_replay");
+                if (i) oss << ",";
+                oss << handle_simulate(b0, b1, seed, rec, knobs);
+            }
+            oss << "]}";
+            std::cout << oss.str() << "\n" << std::flush;
         } else if (op == "quit") {
             break;
         } else {

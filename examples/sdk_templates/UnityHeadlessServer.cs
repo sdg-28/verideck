@@ -1,4 +1,4 @@
-// VeriDeck v6.1.0 Polyglot SDK Template — Unity / .NET C# Headless JSON-Stdio Combat Server (`verideck.sim.v1`)
+// VeriDeck v6.2.0 Polyglot SDK Template — Unity / .NET C# Headless JSON-Stdio Combat Server (`verideck.sim.v1`)
 // Zero third-party NuGet dependencies (uses System.Text.Json from .NET 6/8+ or Unity headless batchmode).
 //
 // Build & Run (.NET 8 console app):

@@ -80,15 +80,26 @@ python python/analyze_report.py examples/external_moba_telemetry.json --html mob
    - VeriDeck -> 战斗服：`{"op":"info"}`
    - 战斗服 -> VeriDeck：
      ```json
-     {"name":"MyGame_v1.0","build_size":4,"allow_duplicates":false,"max_copies":1,"catalog":[{"id":0,"name":"Iron Vanguard","cost":2,"role":"tank","axes":[2.0,0.0]}]}
+     {"protocol_version":"verideck.sim.v1","capabilities":["simulate_batch"],"name":"MyGame_v1.0","build_size":4,"allow_duplicates":false,"max_copies":1,"catalog":[{"id":0,"name":"Iron Vanguard","cost":2,"role":"tank","axes":[2.0,0.0]}]}
      ```
+   - `capabilities` 为可选字符串数组（v6.2.0）：只有声明 `"simulate_batch"` 的服务端才会收到批量 RPC；未声明或旧版服务端自动保持逐场 `simulate` 回退，行为与 v6.1 完全一致。`protocol_version` 建议显式填写 `"verideck.sim.v1"`。
 2. **确定性单局模拟 (`simulate`)**
    - VeriDeck -> 战斗服：`{"op":"simulate","build_p0":[0,1,2,3],"build_p1":[4,5,6,7],"seed":123456789,"seed_str":"123456789","record_replay":false}`
    - 战斗服 -> VeriDeck：`{"winner":0,"turns":5,"fast_otk":false,"infinite_loop":false,"replay_log":[]}`
    - 说明：`winner` 为 `0`（P0 胜）、`1`（P1 胜）或 `-1`（平局）；`seed_str` 提供精确 63/64-bit 十进制种子字符串（防止 JS/Lua 宿主的 IEEE-754 53-bit 精度截断）；相同 `(build_p0, build_p1, seed)` 必须确定性复现。
-3. **可选批量模拟 (`simulate_batch`)**
-   - VeriDeck -> 战斗服：`{"op":"simulate_batch","matches":[{"build_p0":[0,1],"build_p1":[2,3],"seed":1,"seed_str":"1","record_replay":false}]}`
-   - 战斗服 -> VeriDeck：`{"results":[{"winner":0,"turns":5,"fast_otk":false,"infinite_loop":false,"replay_log":[]}]}`
+3. **可选批量模拟 (`simulate_batch`，v6.2.0 生产启用）**
+   - VeriDeck -> 战斗服：`{"op":"simulate_batch","matches":[{"build_p0":[0,1],"build_p1":[2,3],"seed":1,"seed_str":"1","record_replay":false},...]}`
+   - 战斗服 -> VeriDeck：`{"results":[{"winner":0,"turns":5,"fast_otk":false,"infinite_loop":false,"replay_log":[]},...]}`
+   - 契约：`results` 必须与 `matches` 等长、同序；任一元素含非空 `"error"` 或 `winner`/`turns` 非法时 VeriDeck 抛出结构化 `RuntimeError`，绝不静默吞错。`SubprocessSimAdapter` 仅向声明 `capabilities:["simulate_batch"]` 的进程发送批量 RPC，并在客户端按 `BATCH_MAX_MATCHES=64` 切子批；单次批量超时随匹配数线性放大，上限 `MAX_BATCH_RPC_TIMEOUT_SEC=300s`（且不低于 `rpc_timeout_sec`）。`SubprocessSimPool` 在 worker 均声明能力时按 chunk 批量派发，否则保持逐场派发；结果与单场路径逐位一致（含 `replay_log` 与 `seed_str`）。
+   - 已内置该协议并声明能力的参考/示例服务端：C++20 `examples/cpp_stdio_arena/arena_server.cpp`、`examples/mock_stdio_combat_server.py`、`examples/locm_stdio_server.py`、`examples/essence_wars_stdio_server.py`、Python/Node SDK 参考服务端（`sdk/python/verideck_sdk.py`、`sdk/node/verideck_sdk.mjs`）。自定义旧适配器无需修改。
+   - **种子精度边界**：C++ arena 示例以 JSON 整数 `seed` 为准（不读取 `seed_str`；其扁平解析器直接读十进制整数 token，测试覆盖 >2^53 种子）；Python SDK / Node SDK / Essence-Wars / mock / LoCM 优先读取 `seed_str`（mock 与 LoCM 的单局与批量路径均已统一）。若宿主语言经 IEEE-754 数字解析，请同时实现 `seed_str` 优先解析。
+   - **适配器接入清单（copy-paste checklist）**：
+     1. `info` 中显式返回 `protocol_version:"verideck.sim.v1"` 与可选 `capabilities:["simulate_batch"]`；未实现批量时不要声明该能力，保持旧 `simulate` 即可。
+     2. 为每个 `matches` 条目读取 `build_p0`、`build_p1`、`seed`（如为 JS/Lua/精确大整数宿主，优先 `seed_str`）与 `record_replay`；严格保持输入顺序。
+     3. 返回 `{"results":[...]}`，长度必须等于 `matches` 长度；每个元素含 `winner`（-1/0/1）、`turns`（≥1）、`fast_otk`、`infinite_loop`、`replay_log`（`record_replay=true` 时非空），逐项与单局 `simulate` 完全一致。
+     4. 单条或整批错误返回结构化 `{"error":"..."}` 帧（不要写 stdout 其它文本；日志写 stderr），不要崩溃退出。
+     5. 由 bridge 负责 `BATCH_MAX_MATCHES=64` 子批切分、缩放超时（上限 300s）与响应校验；适配器无需自行分块。
+     6. 自测至少覆盖：单局与批量结果 deep-equal（含 `replay_log`/顺序）、空 `matches`、畸形请求回 error 帧、大种子/`seed_str` 精度。
 4. **优雅退出 (`quit`)**
    - VeriDeck -> 战斗服：`{"op":"quit"}`
 

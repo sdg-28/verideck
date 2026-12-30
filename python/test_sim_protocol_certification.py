@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.1.0 SDK certification layer tests (`verideck.sim.v1` compliant report/badge).
+VeriDeck v6.2.0 SDK certification layer tests (`verideck.sim.v1` compliant report/badge).
 
 Run: python python/test_sim_protocol_certification.py  (exit 0 = PASS, 1 = FAIL)
 

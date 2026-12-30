@@ -1,5 +1,5 @@
 name: "VeriDeck Balance Regression Gate"
-description: "Run VeriDeck v6.1.0 Automated Balance Regression Testing (verideck.sim.v1 + verideck.project.v1 + verideck.replay.v1 Replay Bundle + Provenance + SDK Certification + 2-Stage Adaptive CI Gate + Decision-First Workbench + PR Audit)"
+description: "Run VeriDeck v6.2.0 Automated Balance Regression Testing (verideck.sim.v1 + verideck.project.v1 + verideck.replay.v1 Replay Bundle + Provenance + SDK Certification + 2-Stage Adaptive CI Gate + Decision-First Workbench + PR Audit)"
 branding:
   icon: "shield"
   color: "orange"

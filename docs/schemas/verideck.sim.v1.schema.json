@@ -44,6 +44,11 @@
         },
         "name": { "type": "string", "minLength": 1 },
         "build_size": { "type": "integer", "minimum": 1 },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Optional opt-in capability tags. Include \"simulate_batch\" to accept simulate_batch requests; omit to keep legacy per-match simulate RPCs."
+        },
         "allow_duplicates": { "type": "boolean", "default": false },
         "max_copies": { "type": "integer", "minimum": 1, "default": 1 },
         "axis_names": {
@@ -112,6 +117,18 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "Required to be non-empty when record_replay=true so failures remain 100% replayable."
+        }
+      },
+      "additionalProperties": true
+    },
+    "SimulateBatchResponse": {
+      "type": "object",
+      "required": ["results"],
+      "properties": {
+        "results": {
+          "type": "array",
+          "description": "One SimulateResponse per request match, in the exact input order; length must equal matches.length.",
+          "items": { "$ref": "#/$defs/SimulateResponse" }
         }
       },
       "additionalProperties": true

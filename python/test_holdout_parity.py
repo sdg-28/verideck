@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VeriDeck v6.1.0 — C++/Python hold-out parity tests (trusted statistics layer).
+VeriDeck v6.2.0 — C++/Python hold-out parity tests (trusted statistics layer).
 
 Run: python python/test_holdout_parity.py  (exit 0 = PASS, 1 = FAIL)
 

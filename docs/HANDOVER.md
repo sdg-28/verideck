@@ -1,8 +1,8 @@
 # VeriDeck 项目全流程与交接文档 (Handover Guide)
 
-**版本状态**：v6.1.0（**SemVer MINOR；向后兼容新增**：① 开源合规：MIT `LICENSE`、PEP 639 `license = "MIT"` + `license-files` + `[project.urls]`、README badges/安装章、英文 `README.en.md`、`CONTRIBUTING.md`/`SECURITY.md`/issue forms；② 首用体验：干净 venv `pip install .` 与 `pip install git+https://github.com/sdg-28/verideck.git` 实测、`verideck init-adapter --lang python|node --out DIR` 脚手架（`test_cli_scaffold.py` 39 checks）；③ 技术遗留：C++ `verify-patch` 报告回写 11 字段 `thresholds` 块并与 Python 同口径回放比对（`test_replay_bundle.py` **108 checks**，旧二进制缺块 `thresholds_checked=False`）；v6.1 性能复测 Mock **2.15×** / C++ **1.54×**（profile 更正瓶颈为同步 JSON-Lines 逐场 RPC 而非引擎计算；未实现批量协议，2× 未达如实披露）；α-spending 仅评估文档不实现（默认行为/既有测试不变）；④ 版本对齐 `6.1.0`、`verify_release.py` 新增 `verideck-cli-scaffold-tests`（全量 46 步 / quick 38 步 / skip-EW 35 步）；完整验证、CI、对抗审查与只读核实见 `docs/NEXT_STEPS.md` v6.1.0 节与 `docs/alpha_spending_evaluation.md`。v6.0.0 存档要点见下方里程碑表与 `docs/NEXT_STEPS.md` §0–§8）
+**版本状态**：v6.2.0（**SemVer MINOR；向后兼容新增**：① **批量 JSON-Lines RPC + 能力协商（opt-in）**：`info.capabilities:["simulate_batch"]` 未声明时自动回退逐场 `simulate`；`simulate_batch` 按 `BATCH_MAX_MATCHES=64` 子批切分、超时线性缩放封顶 300s、严格校验响应长度/类型/error/winner/turns；C++ arena、mock、LoCM、Essence-Wars 与 Python/Node SDK 参考服务端均声明并实现保序批量；schema 新增 `InfoResponse.capabilities` 与 `SimulateBatchResponse`，`docs/EXTERNAL_PROTOCOL.md` 增补适配器接入清单与 `seed_str` 精度边界；新增 `python/test_batch_rpc.py` **41 checks** 与 verify 步 `batch-rpc-tests`（全量 **47** 步 / quick **39** 步 / skip-EW **36** 步）；② **性能实测**（清洁 3-rep median，冻结 v5.2.0 基线，workers=4）：C++ **2.85×**（23.64→8.29s）、Mock **3.15×**（38.37→12.20s），逐位一致（仅版本串差异）；并发/负载噪声样本（1.78× 等）如实披露于 `benchmarks/AUTO_BALANCE_PERFORMANCE_REPORT.md` §10；③ **规划**：`docs/ROADMAP_V7.md` 两阶段路线图经独立对抗审查 Round 1 FAIL→修订→Round 2 PASS；下一阶段（v6.3.0 候选）为可选正式序贯检验 α-spending 与采用/真实引擎验证轨；④ 版本对齐 `6.2.0`、`cache_format_version` 保持 `4.1.0`；完整验证、CI、独立对抗审查与只读核实见 `docs/NEXT_STEPS.md` v6.2.0 节。v6.1.0 存档要点见下方里程碑表与 `docs/NEXT_STEPS.md` v6.1.0 节）
 **本地路径**：`D:\Workspace\VeriDeck`  
-**更新日期**：2026-12-29
+**更新日期**：2026-12-30
 
 ## 1. 项目定位与当前进度总览
 
@@ -154,7 +154,7 @@ python D:\Workspace\VeriDeck\benchmarks\run_essence_wars_case_study.py --self-te
 # v5.1.0 方向 E 单测 / 模板一致性
 python D:\Workspace\VeriDeck\python\test_cross_version_topup.py
 python D:\Workspace\VeriDeck\python\sim_protocol.py --check-templates
-# v6.0.0 跨平台发布回归（唯一执行图；--quick 38 步 / --skip-essence-wars 35 步 / 全量 46 步；.ps1 为薄封装）
+# v6.2.0 跨平台发布回归（唯一执行图；--quick 39 步 / --skip-essence-wars 36 步 / 全量 47 步；.ps1 为薄封装）
 python D:\Workspace\VeriDeck\python\check_utf8.py
 python D:\Workspace\VeriDeck\scripts\verify_release.py --quick
 python D:\Workspace\VeriDeck\scripts\verify_release.py

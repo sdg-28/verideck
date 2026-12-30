@@ -126,6 +126,20 @@ def simulate_combat(
     return {"winner": winner, "turns": 18, "fast_otk": False, "infinite_loop": False, "replay_log": log}
 
 
+def resolve_request_seed(req: Dict[str, Any]) -> int:
+    """Exact `seed_str` wins over potentially lossy JSON number `seed` (v6.2.0)."""
+    raw_str = req.get("seed_str")
+    if raw_str is not None:
+        if not isinstance(raw_str, str):
+            raise ValueError(f"seed_str must be a decimal integer string, got {raw_str!r}")
+        s = raw_str.strip()
+        body = s[1:] if s.startswith("-") else s
+        if not body.isdigit():
+            raise ValueError(f"seed_str must be a decimal integer string, got {raw_str!r}")
+        return int(s)
+    return int(req["seed"])
+
+
 def serve_stdio(label: str, chrono_mult: float) -> int:
     catalog = [
         {
@@ -145,6 +159,8 @@ def serve_stdio(label: str, chrono_mult: float) -> int:
         op = req.get("op")
         if op == "info":
             resp = {
+                "protocol_version": "verideck.sim.v1",
+                "capabilities": ["simulate_batch"],
                 "name": label,
                 "build_size": 4,
                 "allow_duplicates": False,
@@ -155,10 +171,29 @@ def serve_stdio(label: str, chrono_mult: float) -> int:
             resp = simulate_combat(
                 build_p0=req["build_p0"],
                 build_p1=req["build_p1"],
-                seed=int(req["seed"]),
+                seed=resolve_request_seed(req),
                 chrono_mult=chrono_mult,
                 record_replay=bool(req.get("record_replay", False)),
             )
+        elif op == "simulate_batch":
+            if not isinstance(req.get("matches"), list):
+                resp = {"error": "simulate_batch requires a list 'matches'"}
+            else:
+                try:
+                    resp = {
+                        "results": [
+                            simulate_combat(
+                                build_p0=m["build_p0"],
+                                build_p1=m["build_p1"],
+                                seed=resolve_request_seed(m),
+                                chrono_mult=chrono_mult,
+                                record_replay=bool(m.get("record_replay", False)),
+                            )
+                            for m in req["matches"]
+                        ]
+                    }
+                except Exception as exc:
+                    resp = {"error": f"simulate_batch failed: {type(exc).__name__}: {exc}"}
         elif op == "quit":
             break
         else:
